@@ -46,7 +46,7 @@ function attachRestartCollector(resultMsg, channel, gameType, client) {
       collector.stop("restarted");
 
       await channel.send(
-        `<a:megaphoneSourceAnnouncement:1571920802775961660> **${interaction.user.username}** restarted **${gameType.toUpperCase()}**! Initializing...`,
+        `<:announcement:1571850123615404162> **${interaction.user.username}** restarted **${gameType.toUpperCase()}**!`,
       );
       return launchGameInstance(
         channel,
@@ -72,7 +72,7 @@ function buildAnagramEmbed(
 ) {
   const claimedList =
     claimedWords.length > 0
-      ? claimedWords.map((w) => `**${w}**`).join(", ")
+      ? claimedWords.map((w) => `**\`${w}\`**`).join(", ")
       : "*None yet*";
 
   const lines = [
@@ -81,7 +81,7 @@ function buildAnagramEmbed(
     `Make ANY English word using these letters (min **${minLen} letters**)`,
     `**Multiple winners!** Type as many unique words as you can`,
     ``,
-    `> **Claimed Words:** ${claimedList}`,
+    `### Claimed Words: ${claimedList}`,
     ``,
     `- 4 letters: \`+20 EP\``,
     `- 5 letters: \`+40 EP\``,
@@ -308,7 +308,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         activeGames.delete(channel.id);
 
         const scoreLines = Array.from(scores.entries())
-          .map(([id, ep]) => `- <@${id}> - **+${ep} EP**`)
+          .map(([id, ep]) => `- <@${id}> **+${ep} EP**`)
           .join("\n");
 
         const resultEmbed = new EmbedBuilder()
@@ -318,7 +318,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
             [
               scoreLines || "> No valid words were submitted this round!",
               ``,
-              `> <:lightbulbidea:1576571118045630545> **Master Root Word:** \`${baseWord}\``,
+              `<:lightbulbidea:1576571118045630545> **Master Root Word:** \` ${baseWord} \``,
             ].join("\n"),
           );
 

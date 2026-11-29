@@ -241,13 +241,15 @@ client.on(Events.MessageCreate, async (message) => {
         const lastGuess = game.cooldowns.get(message.author.id) || 0;
 
         // 4.5-second cooldown per player
-        if (now - lastGuess < 4500) {
-          const remainingSec = ((4500 - (now - lastGuess)) / 1000).toFixed(1);
-          await message.react("⏳").catch(() => {});
+        if (now - lastGuess < 6000) {
+          const remainingSec = ((6000 - (now - lastGuess)) / 1000).toFixed(1);
+          await message
+            .react("<a:silentZipNowords:1571805545781006336>" || "⏳")
+            .catch(() => {});
           const warning = await message.reply(
-            `⏱️ **Slow down!** Wait **${remainingSec}s** before guessing again.`,
+            `<a:pixelclockalarm:1571867210018852875> **Slow down!** Wait **${remainingSec}s** before guessing again`,
           );
-          setTimeout(() => warning.delete().catch(() => {}), 3000);
+          setTimeout(() => warning.delete().catch(() => {}), 2500);
           return;
         }
 
@@ -273,7 +275,7 @@ client.on(Events.MessageCreate, async (message) => {
           ).catch(() => {});
 
           const winMsg = await message.reply({
-            content: `<a:gomapowerFire:1571908665399582852> **${message.author}!** guessed the exact number **${game.secret}** \n<:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
+            content: `### <a:gomapowerFire:1571908665399582852> **${message.author}** guessed the exact number **${game.secret}** \n-# <:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
             components: [buildRestartRow("guessnumber")],
           });
           return attachRestartCollector(
@@ -310,7 +312,7 @@ client.on(Events.MessageCreate, async (message) => {
         ).catch(() => {});
 
         const winMsg = await message.reply({
-          content: `<:crownKingBoss:1571805491124764733> **${message.author}!** correctly formed the equation: **\`${text} = ${game.target}\`**!\n<:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
+          content: `### <:crownKingBoss:1571805491124764733> **${message.author}** correctly formed the equation: **\`${text} = ${game.target}\`**!\n-# <:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
           components: [buildRestartRow("mathrush")],
         });
         return attachRestartCollector(
@@ -464,8 +466,7 @@ client.on(Events.MessageCreate, async (message) => {
   }
 
   const botMentioned = message.mentions.has(client.user.id);
-  const containsBotName =
-    /\b(ai arix|ai starza|starza ai|arix ai|arix|starza)\b/i.test(content);
+  const containsBotName = /\b(ai arix|arix ai|arix|ai)\b/i.test(content);
 
   if (
     !content.startsWith("!") &&
@@ -473,7 +474,7 @@ client.on(Events.MessageCreate, async (message) => {
   ) {
     let cleanPrompt = content
       .replace(new RegExp(`<@!?${client.user.id}>`, "g"), "")
-      .replace(/\b(ai arix|ai starza|starza ai|arix ai|arix|starza)\b/gi, "")
+      .replace(/\b(ai arix|arix ai|arix|ai)\b/gi, "")
       .trim();
 
     if (!cleanPrompt) {
