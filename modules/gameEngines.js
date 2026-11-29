@@ -3,43 +3,58 @@ const { Parser } = require("expr-eval");
 const mathParser = new Parser();
 
 // ---------------------------
-// 1. MATH RUSH ENGINE (GUARANTEED SOLVABLE)
+// 1. COMPLEX MULTI-VARIABLE MATH RUSH ENGINE (3-5 NUMBERS)
 // ---------------------------
 function generateMathRush() {
   const bigNumbers = [25, 50, 75, 100];
-  const smallNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const smallNumbers = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15];
 
   const numbers = [bigNumbers[Math.floor(Math.random() * bigNumbers.length)]];
   while (numbers.length < 5) {
     numbers.push(smallNumbers[Math.floor(Math.random() * smallNumbers.length)]);
   }
 
-  // Shuffle pool
+  // Shuffle pool to ensure random slot distribution
   const pool = [...numbers].sort(() => 0.5 - Math.random());
+  const [a, b, c, d, e] = pool;
 
-  // Procedurally generate a guaranteed target using a subset of numbers
-  const a = pool[0];
-  const b = pool[1];
-  const c = pool[2];
-
+  // Multi-variable templates involving 3, 4, and 5 variables
   const templates = [
+    // 3 variables
     { target: (a + b) * c, eq: `(${a} + ${b}) * ${c}` },
-    { target: a * b + c, eq: `(${a} * ${b}) + ${c}` },
+    { target: a * b - c, eq: `(${a} * ${b}) - ${c}` },
     {
-      target: Math.abs(a - b) * c,
+      target: (a - b) * c,
       eq: `(${Math.max(a, b)} - ${Math.min(a, b)}) * ${c}`,
     },
-    { target: a + b + c, eq: `${a} + ${b} + ${c}` },
+
+    // 4 variables
+    { target: (a + b) * c - d, eq: `((${a} + ${b}) * ${c}) - ${d}` },
+    {
+      target: (a - b) * (c + d),
+      eq: `(${Math.max(a, b)} - ${Math.min(a, b)}) * (${c} + ${d})`,
+    },
+    { target: a * b + c * d, eq: `(${a} * ${b}) + (${c} * ${d})` },
+    { target: a * c - (b + d), eq: `(${a} * ${c}) - (${b} + ${d})` },
+
+    // 5 variables
+    {
+      target: (a + b) * (c + d) - e,
+      eq: `((${a} + ${b}) * (${c} + ${d})) - ${e}`,
+    },
+    { target: a * b - c + d * e, eq: `((${a} * ${b}) - ${c}) + (${d} * ${e})` },
+    { target: (a + b + c) * d - e, eq: `((${a} + ${b} + ${c}) * ${d}) - ${e}` },
   ];
 
-  // Pick a valid candidate equation with target between 20 and 250
+  // Filter candidates to ensure clean positive integer results between 40 and 450
   const validCandidates = templates.filter(
-    (t) => Number.isInteger(t.target) && t.target >= 20 && t.target <= 250,
+    (t) => Number.isInteger(t.target) && t.target >= 40 && t.target <= 450,
   );
+
   const selected =
     validCandidates.length > 0
       ? validCandidates[Math.floor(Math.random() * validCandidates.length)]
-      : { target: a + b, eq: `${a} + ${b}` };
+      : { target: (a + b) * c, eq: `(${a} + ${b}) * ${c}` };
 
   return {
     numbers,
@@ -72,7 +87,7 @@ function evaluateMathGuess(expression, allowedNumbers, target) {
 }
 
 // ---------------------------
-// 2. INFINITE ANAGRAM ENGINE
+// 2. DYNAMIC ANAGRAM ENGINE (LIVE API + VOWEL BALANCER)
 // ---------------------------
 let wordsDict = null;
 try {
@@ -84,162 +99,72 @@ try {
   );
 }
 
-const VOWEL_POOL = [
-  "A",
-  "A",
-  "A",
-  "A",
-  "A",
-  "A",
-  "A",
-  "A",
-  "A",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "E",
-  "I",
-  "I",
-  "I",
-  "I",
-  "I",
-  "I",
-  "I",
-  "I",
-  "I",
-  "O",
-  "O",
-  "O",
-  "O",
-  "O",
-  "O",
-  "O",
-  "O",
-  "U",
-  "U",
-  "U",
-  "U",
+const FALLBACK_8_LETTER_WORDS = [
+  "RELATION",
+  "CREATION",
+  "STREAMER",
+  "INTERNET",
+  "PAINTERS",
+  "TERMINAL",
+  "REACTION",
+  "STARTING",
+  "MONITORS",
+  "REPORTER",
+  "CARPETED",
+  "RESTORED",
+  "TRAINERS",
+  "PARTNERS",
+  "PRINTERS",
+  "PLATFORM",
+  "RESTARTS",
+  "FORECAST",
+  "CLEARING",
+  "PLEASURE",
 ];
 
-const CONSONANT_POOL = [
-  "R",
-  "R",
-  "R",
-  "R",
-  "R",
-  "R",
-  "J",
-  "J",
-  "J",
-  "J",
-  "R",
-  "T",
-  "T",
-  "T",
-  "T",
-  "T",
-  "T",
-  "N",
-  "N",
-  "N",
-  "N",
-  "N",
-  "N",
-  "N",
-  "N",
-  "S",
-  "X",
-  "S",
-  "X",
-  "X",
-  "X",
-  "S",
-  "S",
-  "S",
-  "L",
-  "L",
-  "L",
-  "L",
-  "L",
-  "C",
-  "C",
-  "D",
-  "D",
-  "D",
-  "D",
-  "P",
-  "P",
-  "P",
-  "P",
-  "P",
-  "M",
-  "M",
-  "M",
-  "M",
-  "M",
-  "H",
-  "H",
-  "H",
-  "H",
-  "G",
-  "G",
-  "G",
-  "G",
-  "B",
-  "Q",
-  "Q",
-  "Q",
-  "Q",
-  "B",
-  "F",
-  "F",
-  "F",
-  "F",
-  "Y",
-  "Y",
-  "Y",
-  "Y",
-  "W",
-  "W",
-  "W",
-  "W",
-  "K",
-  "K",
-  "K",
-  "K",
-  "K",
-  "Z",
-  "V",
-  "Z",
-  "Z",
-  "V",
-  "Z",
-  "V",
-  "Z",
-  "V",
-];
+function isRichAnagramWord(word) {
+  const upper = word.toUpperCase();
+  const vowels = (upper.match(/[AEIOU]/g) || []).length;
+  if (vowels < 2 || vowels > 4) return false;
+  const commonConsonants = (upper.match(/[RSTLNPDMC]/g) || []).length;
+  return commonConsonants >= 3;
+}
 
-function getRandomAnagramSet() {
-  const letters = [];
-  const numVowels = Math.floor(Math.random() * 2) + 2; // 2 or 3 vowels
-  for (let i = 0; i < numVowels; i++) {
-    letters.push(VOWEL_POOL[Math.floor(Math.random() * VOWEL_POOL.length)]);
-  }
+async function getRandomAnagramSet() {
+  let chosenWord = null;
 
-  while (letters.length < 7) {
-    letters.push(
-      CONSONANT_POOL[Math.floor(Math.random() * CONSONANT_POOL.length)],
+  try {
+    const res = await fetch(
+      "https://random-word-api.herokuapp.com/word?length=8",
+      {
+        signal: AbortSignal.timeout(3500),
+      },
     );
+
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data[0]) {
+        const candidate = data[0]
+          .toUpperCase()
+          .replace(/[^A-Z]/g, "")
+          .trim();
+        if (candidate.length === 8 && isRichAnagramWord(candidate)) {
+          chosenWord = candidate;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[ANAGRAM API] Fetch timed out. Using fallback seed word.");
   }
 
+  if (!chosenWord) {
+    chosenWord =
+      FALLBACK_8_LETTER_WORDS[
+        Math.floor(Math.random() * FALLBACK_8_LETTER_WORDS.length)
+      ];
+  }
+
+  const letters = chosenWord.split("");
   for (let i = letters.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [letters[i], letters[j]] = [letters[j], letters[i]];
@@ -248,6 +173,7 @@ function getRandomAnagramSet() {
   return {
     letters,
     minLen: 4,
+    baseWord: chosenWord,
   };
 }
 

@@ -233,10 +233,27 @@ client.on(Events.MessageCreate, async (message) => {
       );
     }
 
-    // 1. Guess The Number (1-100)
+    // 1. Guess The Number (1-100 WITH 4.5S SLOWMODE)
     if (game.type === "guessnumber") {
       const guess = parseInt(text, 10);
       if (!isNaN(guess) && guess >= 1 && guess <= 100) {
+        const now = Date.now();
+        const lastGuess = game.cooldowns.get(message.author.id) || 0;
+
+        // 4.5-second cooldown per player
+        if (now - lastGuess < 4500) {
+          const remainingSec = ((4500 - (now - lastGuess)) / 1000).toFixed(1);
+          await message.react("⏳").catch(() => {});
+          const warning = await message.reply(
+            `⏱️ **Slow down!** Wait **${remainingSec}s** before guessing again.`,
+          );
+          setTimeout(() => warning.delete().catch(() => {}), 3000);
+          return;
+        }
+
+        // Register cooldown timestamp
+        game.cooldowns.set(message.author.id, now);
+
         if (guess === game.secret) {
           if (game.isSolving) return;
           game.isSolving = true;
@@ -273,7 +290,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 2. Math Rush
+    // 2. Math Rush (Evaluates Multi-Variable Equations)
     if (game.type === "mathrush") {
       if (evaluateMathGuess(text, game.numbers, game.target)) {
         if (game.isSolving) return;
@@ -305,7 +322,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 3. Quick-Fire Anagram Duel
+    // 3. Quick-Fire Anagram Duel (With Auto-Delete & Clean Respawn)
     if (game.type === "anagram") {
       const cleanWord = text.toUpperCase().replace(/[^A-Z]/g, "");
       if (cleanWord.length >= game.minLen && !game.solvedWords.has(cleanWord)) {

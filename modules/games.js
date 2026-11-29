@@ -64,7 +64,6 @@ function attachRestartCollector(resultMsg, channel, gameType, client) {
   });
 }
 
-// Helper to construct the live anagram prompt embed
 function buildAnagramEmbed(
   letters,
   minLen,
@@ -73,32 +72,30 @@ function buildAnagramEmbed(
 ) {
   const claimedList =
     claimedWords.length > 0
-      ? claimedWords.map((w) => `\`${w}\``).join(", ")
+      ? claimedWords.map((w) => `**${w}**`).join(", ")
       : "*None yet*";
 
   const lines = [
     lastClaimText ? `${lastClaimText}\n` : "",
     `### GIVEN LETTERS: \`[ ${letters.join(" ")} ]\``,
-    `> Make ANY English word using these letters (min **${minLen} letters**).`,
-    `> **Multiple winners!** Type as many unique words as you can.`,
+    `Make ANY English word using these letters (min **${minLen} letters**)`,
+    `**Multiple winners!** Type as many unique words as you can`,
     ``,
     `> **Claimed Words:** ${claimedList}`,
     ``,
     `- 4 letters: \`+20 EP\``,
     `- 5 letters: \`+40 EP\``,
     `- 6+ letters: \`+80 EP\``,
-    `-# <:aesthetictimer:1572153881704534036> Type directly in chat! Respawns on valid entry.`,
+    ``,
+    `-# <:aesthetictimer:1572153881704534036> Round lasts 120 seconds!`,
   ];
 
   return new EmbedBuilder()
     .setColor(0xffd700)
-    .setAuthor({ name: "ANAGRAM • LIVE SAMPLE" })
+    .setAuthor({ name: "ANAGRAM" })
     .setDescription(lines.filter(Boolean).join("\n"));
 }
 
-// ==========================================
-// MATCHMAKING LOBBY (SOLO & MULTIPLAYER)
-// ==========================================
 async function startMultiplayerLobby(ctx, gameType, client) {
   const { channel, reply, author } = ctx;
 
@@ -120,9 +117,9 @@ async function startMultiplayerLobby(ctx, gameType, client) {
   const getLobbyEmbed = (remainingSec) =>
     new EmbedBuilder().setColor(0x00f3ff).setDescription(
       [
-        `###  Matchmaking <a:sparklesstars:1571929733770383521> **${gameTitles[gameType]}**`,
+        `### Matchmaking <a:sparklesstars:1571929733770383521> **${gameTitles[gameType]}**`,
         ``,
-        `> **Joined (${players.size}):**`,
+        `**Joined (${players.size})**`,
         Array.from(players)
           .map((id) => `- <@${id}>`)
           .join("\n"),
@@ -147,7 +144,7 @@ async function startMultiplayerLobby(ctx, gameType, client) {
       .setStyle(ButtonStyle.Secondary),
   );
 
-  let secondsLeft = 30;
+  let secondsLeft = 40;
 
   const lobbyMsg = await reply({
     embeds: [getLobbyEmbed(secondsLeft)],
@@ -169,7 +166,7 @@ async function startMultiplayerLobby(ctx, gameType, client) {
           new EmbedBuilder()
             .setColor(0x00ffaa)
             .setDescription(
-              `### <a:flameflicker:1571805360145047622> Launching **${gameTitles[gameType]}**!`,
+              `### <a:flameflicker:1571805360145047622> Starting **${gameTitles[gameType]}**!`,
             ),
         ],
         components: [],
@@ -225,8 +222,7 @@ async function startMultiplayerLobby(ctx, gameType, client) {
         players.add(interaction.user.id);
       }
       await interaction.reply({
-        content:
-          "<a:lightningAuraBolt:1572172753602224168> Starting match immediately!",
+        content: "<a:lightningAuraBolt:1572172753602224168> Starting match...",
         ephemeral: true,
       });
       return startMatch();
@@ -245,27 +241,24 @@ async function startMultiplayerLobby(ctx, gameType, client) {
   });
 }
 
-// ==========================================
-// GAME INSTANCE LAUNCHER
-// ==========================================
 async function launchGameInstance(channel, gameType, playerList, client) {
-  // 1. MATH RUSH
   if (gameType === "mathrush") {
     const { numbers, target, solution } = generateMathRush();
 
     const embed = new EmbedBuilder()
       .setColor(0x00f3ff)
-      .setAuthor({ name: "MATH RUSH • REACH THE TARGET" })
+      .setAuthor({ name: "MATH RUSH" })
       .setDescription(
         [
           `### TARGET NUMBER: \` ${target} \``,
-          `> Available Numbers: **[ ${numbers.join(", ")} ]**`,
+          `Available Numbers: **[ ${numbers.join(", ")} ]**`,
           ``,
-          `Type your math equation using these numbers to equal **${target}**!`,
+          `Type math equation using these numbers to equal **${target}**`,
           `*Allowed symbols:* \`+\` \`-\` \`*\` \`/\` \`(\` \`)\``,
           ``,
           `> **Reward:** \`+75 EP\``,
-          `-# <a:pixelclockalarm:1571867210018852875> Time: 45 seconds | Example: (25 - 5) * 3 + 2`,
+          ``,
+          `-# <a:pixelclockalarm:1571867210018852875> Time: 150 seconds | Combine 3 to 5 numbers!`,
         ].join("\n"),
       );
 
@@ -281,7 +274,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         });
         attachRestartCollector(timeoutMsg, channel, "mathrush", client);
       }
-    }, 45000);
+    }, 150000); // 150 SECONDS
 
     activeGames.set(channel.id, {
       type: "mathrush",
@@ -297,9 +290,8 @@ async function launchGameInstance(channel, gameType, playerList, client) {
     return channel.send({ embeds: [embed] });
   }
 
-  // 2. QUICK-FIRE ANAGRAM DUEL
   if (gameType === "anagram") {
-    const { letters, minLen } = getRandomAnagramSet();
+    const { letters, minLen, baseWord } = await getRandomAnagramSet();
     const solvedWords = new Set();
     const scores = new Map();
 
@@ -316,14 +308,18 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         activeGames.delete(channel.id);
 
         const scoreLines = Array.from(scores.entries())
-          .map(([id, ep]) => `- <@${id}>: **+${ep} EP**`)
+          .map(([id, ep]) => `- <@${id}> - **+${ep} EP**`)
           .join("\n");
 
         const resultEmbed = new EmbedBuilder()
           .setColor(0x00ffaa)
           .setTitle("<:rankbolt:1572178504731070524> Anagram Scores")
           .setDescription(
-            scoreLines || "> No valid words were submitted this round!",
+            [
+              scoreLines || "> No valid words were submitted this round!",
+              ``,
+              `> <:lightbulbidea:1576571118045630545> **Master Root Word:** \`${baseWord}\``,
+            ].join("\n"),
           );
 
         const endMsg = await channel.send({
@@ -332,12 +328,13 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         });
         attachRestartCollector(endMsg, channel, "anagram", client);
       }
-    }, 45000);
+    }, 120000); // 120 SECONDS
 
     activeGames.set(channel.id, {
       type: "anagram",
       letters,
       minLen,
+      baseWord,
       solvedWords,
       scores,
       startedBy: playerList[0],
@@ -346,10 +343,11 @@ async function launchGameInstance(channel, gameType, playerList, client) {
     });
   }
 
-  // 3. GUESS THE NUMBER (1-100)
+  // 3. GUESS THE NUMBER (1-100 WITH PER-USER SLOWMODE)
   if (gameType === "guessnumber") {
     const secret = Math.floor(Math.random() * 100) + 1;
     let attempts = 0;
+    const cooldowns = new Map(); // userId -> lastGuessTimestamp
 
     const embed = new EmbedBuilder()
       .setColor(0x7928ca)
@@ -357,8 +355,10 @@ async function launchGameInstance(channel, gameType, playerList, client) {
       .setDescription(
         [
           `### I have chosen a secret number between **1** and **100**.`,
-          `> Spam your guesses in chat!`,
+          `> Type your guesses in chat!`,
           `> I will react **<:greenarrowup:1576128774309806281> (High)** / **<:redarrowdown:1576128771394642090> (Low)**.`,
+          ``,
+          `> <a:pixelclockalarm:1571867210018852875> **Slow Mode:** 4.5s cooldown per guess`,
           ``,
           `<a:moneybagcoin:1571920822694715492> Reward: **\` +75 EP \`**`,
           ``,
@@ -383,6 +383,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
       type: "guessnumber",
       secret,
       attempts,
+      cooldowns,
       startedBy: playerList[0],
       timer,
       isSolving: false,
@@ -809,7 +810,7 @@ Strict Rules:
               `─────────────────────────────`,
               `> ${EMOJIS.timer} **Time Limit:** <t:${roundEndTime}:R>`,
               `> ${EMOJIS.bid} **Round Bounty:** +50 EP`,
-              `> <a:tipsfedora:1571856989775073350> **Hint:** ${letterCount} Letters • **Starts with: \` ${firstLetter} \`**`,
+              `> <a:IdeaLightbulbGlow:1576571115113947317> **Hint:** ${letterCount} Letters • **Starts with: \` ${firstLetter} \`**`,
               `─────────────────────────────`,
               `-# <a:typing:1572155935915245638> **Type the exact answer directly in chat!**`,
             ].join("\n"),
@@ -881,9 +882,6 @@ async function launchNextRound(channel, type, round = 1, client) {
   await channel.send({ embeds: [gameData.embed] });
 }
 
-// ==========================================
-// CENTRAL GAME COMMAND ROUTER
-// ==========================================
 async function handleGameCommands(ctx) {
   const { commandName, channel, reply, client, author, member } = ctx;
 
