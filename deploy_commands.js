@@ -262,7 +262,6 @@ const commands = [
         .setRequired(false),
     ),
 
-  //  8 (Nitro Mimic Command)
   // 8. Nitro Mimic Command
   new SlashCommandBuilder()
     .setName("nitro")
@@ -273,17 +272,6 @@ const commands = [
         .setDescription("Browse a category or flip through ALL emojis")
         .setAutocomplete(true)
         .setRequired(false),
-    ),
-
-  // 9. Connect Web Command
-  new SlashCommandBuilder()
-    .setName("connectweb")
-    .setDescription("Connect your Discord with your ATX Website account")
-    .addStringOption((opt) =>
-      opt
-        .setName("code")
-        .setDescription("6-digit verification code from your website profile")
-        .setRequired(true),
     ),
 ].map((c) => c.toJSON());
 

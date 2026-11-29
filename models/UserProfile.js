@@ -1,3 +1,4 @@
+// models/UserProfile.js
 const mongoose = require("mongoose");
 
 const UserProfileSchema = new mongoose.Schema(
@@ -8,14 +9,6 @@ const UserProfileSchema = new mongoose.Schema(
 
     // Mini-game EP balance on Discord
     botBalance: { type: Number, default: 0 },
-
-    // Reference linking to the Web User collection
-    webUser: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      default: null,
-      index: true,
-    },
 
     socialAffinity: [
       {

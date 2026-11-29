@@ -7,8 +7,7 @@ const {
   ComponentType,
   MessageFlags,
 } = require("discord.js");
-const { DiscordUser, logActivity } = require("../services/database");
-const User = require("../models/User"); // Added requirement to look up website accounts
+const { DiscordUser } = require("../services/database");
 
 function getHelpPages() {
   return [
@@ -34,12 +33,10 @@ function getHelpPages() {
           `> Dual-output translation into clean English and Hindi.`,
           `### \`/remind <time> <task>\` • \`!remind\``,
           `> Sets an automated timer alert (e.g., \`!remind 10m tourney\`).`,
-          `────────────────────────────────────────`,
-          `-# <a:diamondgem:1571920814041858149> Unified Ledger active on [**atx-family.onrender.com**](https://atx-family.onrender.com)`,
         ].join("\n"),
       ),
 
-    // PAGE 2: Continuous Mini-Games & Economy
+    // PAGE 2: Mini-Games & Economy
     new EmbedBuilder()
       .setColor(0xffd700)
       .setAuthor({
@@ -47,21 +44,21 @@ function getHelpPages() {
       })
       .setDescription(
         [
-          `### \`/unscramble\` • \`!unscramble\``,
-          `> Solve letter anagrams before the 2-minute round timer expires.`,
-          `### \`/emojigame\` • \`!emojigame\``,
-          `> Decrypt visual emoji puzzles (movies, games, and personalities).`,
-          `### \`/fasttype\` • \`!fasttype\``,
-          `> Test raw typing reflexes against high-speed prompt sentences.`,
-          `### \`/quiz\` • \`!quiz\``,
-          `> Answer trivia questions with category hints and letter leads.`,
+          `### \`/math\` • \`!math\``,
+          `> Target number equation challenge with instant solution reveal.`,
+          `### \`/anagram\` • \`!anagram\``,
+          `> Quick-fire multi-winner anagram duel with live respawning prompts.`,
+          `### \`/guess\` • \`!guess\``,
+          `> 1 to 100 number deduction with high/low visual feedback.`,
+          `### \`/unscramble\` • \`/fasttype\` • \`/quiz\` • \`/emojigame\``,
+          `> Continuous single-player speed challenges.`,
           `### \`/stopgame\` • \`!stopgame\``,
-          `> Aborts the current arena session and reveals the solution.`,
+          `> Aborts the active session and reveals the solution.`,
           `────────────────────────────────────────`,
-          `> **<:moneyPaisaPurse:1571805482392227870> Victor Reward:** \`+50 EP\` auto-credited per correct round.`,
-          `-# <a:lightningAuraBolt:1572172753602224168> EP syncs instantly to your Web Vault upon round victory.`,
+          `> **<:moneyPaisaPurse:1571805482392227870> Victor Rewards:** \`+50 to +80 EP\` per winning entry.`,
         ].join("\n"),
       ),
+
     // PAGE 3: Social Dynamics & Banter
     new EmbedBuilder()
       .setColor(0xff007f)
@@ -82,8 +79,6 @@ function getHelpPages() {
           `> Chaotic dares, gaming confessions, and high-tier copium quotes.`,
           `### \`/joke\` • \`/wish [target]\` • \`/tossacoin\``,
           `> Stand-up humor, gamer blessings, and provably fair 50/50 coin flips.`,
-          `────────────────────────────────────────`,
-          `-# 🎭 Daily diagnostic seeds refresh automatically every 24 hours.`,
         ].join("\n"),
       ),
 
@@ -91,14 +86,12 @@ function getHelpPages() {
     new EmbedBuilder()
       .setColor(0x7928ca)
       .setAuthor({
-        name: "IDENTITY",
+        name: "IDENTITY & PROTOCOLS",
       })
       .setDescription(
         [
           `### \`/profile [target]\` • \`/balance\``,
-          `> Inspects unified EP net, level progress, chat metrics, and birthdays.`,
-          `### \`/connectweb <code>\``,
-          `> Bridges Discord identity with the official ATX Web Platform.`,
+          `> Inspects Discord EP net, level progress, chat metrics, and birthdays.`,
           `### \`/birthday [target]\` • \`/setbirthday <DD/MM>\``,
           `> Checks registry entries or binds your birthday for server celebrations.`,
           `### \`/welcome <target>\` • \`!welcome\``,
@@ -107,8 +100,6 @@ function getHelpPages() {
           `> Displays server protocols, conduct boundaries, and admin escalations.`,
           `### \`/secret <message>\` • \`/report <reason> <target>\``,
           `> Ephemeral whisper messages or direct logs to executive moderators.`,
-          `────────────────────────────────────────`,
-          `-# <:linkChain:1575177914457006080> Web Pairing available strictly inside the ATX Server.`,
         ].join("\n"),
       ),
   ];
@@ -210,14 +201,7 @@ async function handleIdentityCommands({
     if (!profile)
       return reply("No profile initialized yet. Chat in the server first!");
 
-    // Check for a linked website profile in the unified collection
-    const webUser = await User.findOne({ discordId: target.id }).lean();
-
-    // Define exact numerical balances
     const botEp = profile.botBalance || 0;
-    const webXp = webUser ? webUser.xpBalance || 0 : 0;
-    const totalCombinedEp = botEp + webXp;
-
     const safeAuthorName = (target.username || "ATX MEMBER").toUpperCase();
     const userAvatar = target.displayAvatarURL
       ? target.displayAvatarURL()
@@ -233,13 +217,9 @@ async function handleIdentityCommands({
       "█".repeat(Math.floor(progressXP / 5)) +
       "░".repeat(10 - Math.floor(progressXP / 5));
 
-    // Compile dynamic status
-    let statusLabel = profile.isStaff
+    const statusLabel = profile.isStaff
       ? "Staff <a:crownBossKingQueen:1571805552303018024>"
       : "Member <:memberapprovedids:1571852902295937134>";
-    if (webUser) {
-      statusLabel;
-    }
 
     const embed = new EmbedBuilder()
       .setColor(0x00f3ff)
@@ -255,18 +235,14 @@ async function handleIdentityCommands({
           ``,
           `**<a:ranking:1572188246920663041> Level ${level} Progress:** \`${progressBar}\` *(${progressXP * 2}%)*`,
           `─────────────────────────────────`,
-          `### <a:moneybagcoin:1571920822694715492> **Total EP:** \` ${totalCombinedEp.toLocaleString()} EP \``,
-          `> **Discord EP:** ${botEp.toLocaleString()} EP`,
-          webUser
-            ? `> **Website EP:** ${webXp.toLocaleString()} EP`
-            : `> **Website Vault:** Unlinked`,
+          `### <a:moneybagcoin:1571920822694715492> **Wallet Balance:** \` ${botEp.toLocaleString()} EP \``,
           `─────────────────────────────────`,
           `### <a:redenvelopeMessage:1571854787610148954> **Messages Dispatched:** \` ${msgCount.toLocaleString()} \``,
           `### <a:botAI:1571833293802967081> **AI Interactions:** \` ${(profile.chatStats?.aiPromptsCount || 0).toLocaleString()} \``,
           `### <a:kuromiLoveChase:1571805445629411429> **Mini-Games Played:** \` ${(profile.gameStats?.totalGamesPlayed || 0).toLocaleString()} \``,
           `### <:birthdaycake:1571854782170140693> **Birthday Record:** \` ${profile.metadata?.birthday || "Not set"} \``,
           `─────────────────────────────────`,
-          `-# <a:tipsfedora:1571856989775073350> Tip: Participate in **Mini Games** to earn +50 EP every round`,
+          `-# <a:tipsfedora:1571856989775073350> Tip: Participate in **Mini Games** to earn bonus EP every round`,
         ].join("\n"),
       )
       .setFooter({
@@ -368,7 +344,7 @@ async function handleIdentityCommands({
           ``,
           `-------`,
           `### Need to Report an Incident? <:sirenPolice:1571926589795598346>`,
-          `> Use \` /report target:@user reason:<details> \` or [**Report Anonymously**](https://atx-family.onrender.com/contact/) straight to the admins`,
+          `> Use \` /report target:@user reason:<details> \` straight to the admins`,
           ``,
           `-# *Failure to comply may trigger warnings, mutes, kicks, or permanent ban.*`,
         ].join("\n"),
@@ -391,11 +367,10 @@ async function handleIdentityCommands({
           `Yooo! **${target.username}** has successfully joined the **ATX Family**`,
           ``,
           `> <a:bookMagic:1571905895296663572> **Mandatory Briefing:** Review server laws with \` /rules \``,
-          `> <a:diamondgem:1571920814041858149> **Web Operations:** Login yourself on the [**Official Portal**](https://atx-family.onrender.com/)`,
           `> <a:botAI:1571833293802967081> **Bot Commands:** Use \` /help \` to see all commands`,
           ``,
           `------`,
-          `-# <a:redenvelopeMessage:1571854787610148954> **Introduce yourself in chat, squad up for Plato battles, and make yourself at home!**`,
+          `-# <a:redenvelopeMessage:1571854787610148954> **Introduce yourself in chat, squad up for mini-games, and make yourself at home!**`,
           ``,
         ].join("\n"),
       )
@@ -408,7 +383,6 @@ async function handleIdentityCommands({
   }
 
   if (commandName === "report") {
-    // Block prefix trigger fallback if it ever reaches here
     if (typeof isSlash !== "undefined" && !isSlash) {
       return reply({
         content:
@@ -457,14 +431,11 @@ async function handleIdentityCommands({
 
       let dispatched = false;
 
-      // Method A: Native Discord Text Channel
       const reportChannel = client.channels.cache.get(REPORT_CHANNEL_ID);
       if (reportChannel && reportChannel.isTextBased()) {
         await reportChannel.send({ embeds: [reportEmbed] });
         dispatched = true;
-      }
-      // Method B: Webhook Fallback
-      else if (webhookUrl) {
+      } else if (webhookUrl) {
         await fetch(webhookUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -480,12 +451,11 @@ async function handleIdentityCommands({
       if (!dispatched) {
         return reply({
           content:
-            "### <:deadSkull:1571908653966041308> ARIX Offline\n> Unable to connect to the internal review channel. Please report via the [**Web Portal**](https://atx-family.onrender.com/contact).",
+            "### <:deadSkull:1571908653966041308> ARIX Offline\n> Unable to connect to the internal review channel.",
           flags: [MessageFlags.Ephemeral],
         });
       }
 
-      // Ephemeral confirmation visible only to the submitter
       return reply({
         content: [
           `### <a:approvedCorrect:1572188241245900890> Anonymous Report Dispatched`,

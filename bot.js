@@ -18,7 +18,6 @@ const {
   DiscordUser,
   logActivity,
 } = require("./services/database");
-const User = require("./models/User");
 const UserProfile = require("./models/UserProfile");
 const { loadAppEmojis, EMOJIS } = require("./config/emojis");
 const { registerNitroMimic } = require("./nitro-mimic");
@@ -100,107 +99,6 @@ app.listen(PORT, () => {
 async function executeCommand(ctx) {
   await getOrCreateDiscordUser(ctx.author, ctx.member);
 
-  const ATX_GUILD_ID = "1330548041974812722";
-  const ATX_INVITE_URL = "https://discord.gg/pjzdHKS6Jj";
-
-  // 0. Account Linking Command
-  if (ctx.commandName === "connectweb") {
-    if (ctx.guild?.id !== ATX_GUILD_ID) {
-      return ctx.reply({
-        content: [
-          `### <:auraloss:1571805296769110056> Server Mismatch Detected`,
-          `> Web synchronization is strictly restricted to the official **ATX Family Discord Server**.`,
-          ``,
-          `Join the server to link your profile and sync your EP:`,
-          `<:handgunSigngun:1571805406177533952> [**Join ATX Family Discord**](${ATX_INVITE_URL})`,
-          ``,
-          `-# Once inside ATX Family, execute \`/connectweb code:<6-digits>\` in any chat channel.`,
-        ].join("\n"),
-        ephemeral: true,
-      });
-    }
-
-    const code = (ctx.textInput || ctx.args?.[0] || "").trim();
-
-    if (!code || code.length !== 6) {
-      return ctx.reply({
-        content:
-          "### <:shutupSilentZipped:1571805467670347796> Invalid Verification Code\n> Provide the 6-digit code from your [ATX Website Profile](https://atx-family.onrender.com/profile).\n-# Example: `/connectweb code:749201`",
-        ephemeral: true,
-      });
-    }
-
-    try {
-      const now = new Date();
-      const webUser = await User.findOne({
-        connectionCode: code,
-        codeExpiresAt: { $gt: now },
-      });
-
-      if (!webUser) {
-        return ctx.reply({
-          content:
-            "### <:auraloss:1571805296769110056> Code Expired or Unrecognized\n> Refresh your [Website Profile](https://atx-family.onrender.com/profile) to generate a fresh 6-digit token and try again.\n-# Verification tokens expire in 5 minutes.",
-          ephemeral: true,
-        });
-      }
-
-      webUser.discordId = ctx.author.id;
-      webUser.connectionCode = null;
-      webUser.codeExpiresAt = null;
-      await webUser.save();
-
-      const dcUser = await DiscordUser.findOneAndUpdate(
-        { discordId: ctx.author.id },
-        {
-          $setOnInsert: {
-            username: ctx.author.username,
-            tag: ctx.author.tag || ctx.author.username,
-          },
-          $set: { "chatStats.lastActiveAt": new Date() },
-        },
-        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
-      );
-
-      await UserProfile.findOneAndUpdate(
-        { userId: ctx.author.id, guildId: ATX_GUILD_ID },
-        {
-          $setOnInsert: { userId: ctx.author.id, guildId: ATX_GUILD_ID },
-          $set: {
-            webUser: webUser._id,
-            username: ctx.author.username,
-          },
-        },
-        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
-      );
-
-      const totalBotEp = dcUser?.botBalance || 0;
-      const webVaultXp = webUser?.xpBalance || 0;
-
-      return ctx.reply({
-        content: [
-          `### <a:sparklesstars:1571929733770383521> Connected Successfully! <a:approvedCorrect:1572188241245900890>`,
-          `─────────────────────────────`,
-          `> **<a:flameflicker:1571805360145047622> ${webUser.username} <a:flameflicker:1571805360145047622> ${ctx.author} <a:flameflicker:1571805360145047622>**`,
-          `> <a:verifiedBadgeApproved:1571805350925967360> **ATX Family**`,
-          `─────────────────────────────`,
-          `### <a:diamondgem:1571920814041858149> **EP Collection**`,
-          `> <:coingold:1571936733455720518> • **Discord Bal:** ${totalBotEp.toLocaleString()} EP`,
-          `> <:coingold:1571936733455720518> • **Website Bal:** ${webVaultXp.toLocaleString()} EP`,
-          `> <a:moneybagcoin:1571920822694715492> • **Combined Bal: ${(totalBotEp + webVaultXp).toLocaleString()} EP**`,
-          ``,
-        ].join("\n"),
-      });
-    } catch (err) {
-      console.error("[CONNECT WEB ERROR]:", err);
-      return ctx.reply({
-        content:
-          "### <:deadSkull:1571908653966041308> Database connection failed. Please retry shortly.",
-        ephemeral: true,
-      });
-    }
-  }
-
   // 1. Mini-Games
   const gameHandled = await handleGameCommands(ctx);
   if (gameHandled) return;
@@ -246,7 +144,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
   const reminderOption = interaction.options.getString("reminder");
 
   const textInput =
-    interaction.options.getString("code") ||
     interaction.options.getString("prompt") ||
     interaction.options.getString("topic") ||
     interaction.options.getString("text") ||
@@ -359,7 +256,7 @@ client.on(Events.MessageCreate, async (message) => {
           ).catch(() => {});
 
           const winMsg = await message.reply({
-            content: `<a:gomapowerFire:1571908665399582852> **${message.author}!**  guessed the exact number **${game.secret}** \n<:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
+            content: `<a:gomapowerFire:1571908665399582852> **${message.author}!** guessed the exact number **${game.secret}** \n<:moneyPaisaPurse:1571805482392227870> **+75 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
             components: [buildRestartRow("guessnumber")],
           });
           return attachRestartCollector(
@@ -408,7 +305,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 3. Quick-Fire Anagram Duel (With Auto-Delete & Clean Respawn)
+    // 3. Quick-Fire Anagram Duel
     if (game.type === "anagram") {
       const cleanWord = text.toUpperCase().replace(/[^A-Z]/g, "");
       if (cleanWord.length >= game.minLen && !game.solvedWords.has(cleanWord)) {
@@ -444,12 +341,10 @@ client.on(Events.MessageCreate, async (message) => {
 
           await message.react("<:like:1572178511446151259>" || "✨");
 
-          // Delete the old sample embed from above in the chat
           if (game.activeMsg) {
             await game.activeMsg.delete().catch(() => {});
           }
 
-          // Build acknowledgment banner and respawn the sample embed
           const acknowledgment = `<a:approvedCorrect:1572188241245900890> **${message.author.username}** claimed **${cleanWord}** (+${reward} EP)!`;
           const newEmbed = buildAnagramEmbed(
             game.letters,
