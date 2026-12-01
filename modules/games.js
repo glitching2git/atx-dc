@@ -343,11 +343,10 @@ async function launchGameInstance(channel, gameType, playerList, client) {
     });
   }
 
-  // 3. GUESS THE NUMBER (1-100 WITH PER-USER SLOWMODE)
+  // 3. GUESS THE NUMBER (1-100) — Normal Free-Guess Mode
   if (gameType === "guessnumber") {
     const secret = Math.floor(Math.random() * 100) + 1;
     let attempts = 0;
-    const cooldowns = new Map(); // userId -> lastGuessTimestamp
 
     const embed = new EmbedBuilder()
       .setColor(0x7928ca)
@@ -357,8 +356,6 @@ async function launchGameInstance(channel, gameType, playerList, client) {
           `### I have chosen a secret number between **1** and **100**.`,
           `> Type your guesses in chat!`,
           `> I will react **<:greenarrowup:1576128774309806281> (High)** / **<:redarrowdown:1576128771394642090> (Low)**.`,
-          ``,
-          `> <a:pixelclockalarm:1571867210018852875> **Slow Mode:** 4.5s cooldown per guess`,
           ``,
           `<a:moneybagcoin:1571920822694715492> Reward: **\` +75 EP \`**`,
           ``,
@@ -383,7 +380,6 @@ async function launchGameInstance(channel, gameType, playerList, client) {
       type: "guessnumber",
       secret,
       attempts,
-      cooldowns,
       startedBy: playerList[0],
       timer,
       isSolving: false,

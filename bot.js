@@ -233,29 +233,10 @@ client.on(Events.MessageCreate, async (message) => {
       );
     }
 
-    // 1. Guess The Number (1-100 WITH 4.5S SLOWMODE)
+    // 1. Guess The Number (1-100) — Normal Free-Guess Mode
     if (game.type === "guessnumber") {
       const guess = parseInt(text, 10);
       if (!isNaN(guess) && guess >= 1 && guess <= 100) {
-        const now = Date.now();
-        const lastGuess = game.cooldowns.get(message.author.id) || 0;
-
-        // 4.5-second cooldown per player
-        if (now - lastGuess < 6000) {
-          const remainingSec = ((6000 - (now - lastGuess)) / 1000).toFixed(1);
-          await message
-            .react("<a:silentZipNowords:1571805545781006336>" || "⏳")
-            .catch(() => {});
-          const warning = await message.reply(
-            `<a:pixelclockalarm:1571867210018852875> **Slow down!** Wait **${remainingSec}s** before guessing again`,
-          );
-          setTimeout(() => warning.delete().catch(() => {}), 2500);
-          return;
-        }
-
-        // Register cooldown timestamp
-        game.cooldowns.set(message.author.id, now);
-
         if (guess === game.secret) {
           if (game.isSolving) return;
           game.isSolving = true;
@@ -292,7 +273,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 2. Math Rush (Evaluates Multi-Variable Equations)
+    // 2. Math Rush (Multi-Variable Equations)
     if (game.type === "mathrush") {
       if (evaluateMathGuess(text, game.numbers, game.target)) {
         if (game.isSolving) return;
@@ -324,7 +305,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 3. Quick-Fire Anagram Duel (With Auto-Delete & Clean Respawn)
+    // 3. Quick-Fire Anagram Duel
     if (game.type === "anagram") {
       const cleanWord = text.toUpperCase().replace(/[^A-Z]/g, "");
       if (cleanWord.length >= game.minLen && !game.solvedWords.has(cleanWord)) {
