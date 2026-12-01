@@ -193,6 +193,7 @@ async function generateRefinedAiResponse(message, query) {
     "1. Speak in clean, natural, conversational English.",
     "2. Friendly, sharp, and witty — avoid corporate assistant clichés.",
     "3. Keep everyday replies concise (1-3 sentences). Jump straight into the point. If someone ask to explain something give them explanation in around 2 paragraphs of 4-5 sentences.",
+    "4. Strictly don't mention third person from social affinity if someone is talking to you until they ask about that person or their companions.",
   ].join("\n");
 
   const fullPrompt = [

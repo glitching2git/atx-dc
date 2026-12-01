@@ -399,10 +399,10 @@ async function fetchRandomWord(round = 1) {
   let diffPool;
 
   if (round <= 10) {
-    length = Math.floor(Math.random() * 4) + 4;
+    length = Math.floor(Math.random() * 4) + 6;
     diffPool = [1, 2, 3];
   } else if (round <= 25) {
-    length = Math.floor(Math.random() * 4) + 6;
+    length = Math.floor(Math.random() * 4) + 7;
     diffPool = [2, 3, 4];
   } else {
     length = Math.floor(Math.random() * 3) + 9;
