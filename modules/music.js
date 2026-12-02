@@ -77,21 +77,21 @@ async function initMusicPlayer(client) {
     player.events.on("error", (queue, error) => {
       console.error("[MUSIC GENERAL ERROR]:", error?.message || error);
     });
+    // Add error listeners directly to player.events
+    player.events.on("debug", (queue, message) => {
+      console.log(`[PLAYER DEBUG] ${message}`);
+    });
+
+    player.events.on("playerError", (queue, error) => {
+      console.error("[CRITICAL PLAYER ERROR]:", error.message);
+      queue.metadata?.channel
+        ?.send(`⚠️ **Audio Stream Error:** \`${error.message}\``)
+        .catch(() => {});
+    });
   } catch (err) {
     console.error("[INIT MUSIC ERROR]:", err);
   }
 }
-// Add error listeners directly to player.events
-player.events.on("debug", (queue, message) => {
-  console.log(`[PLAYER DEBUG] ${message}`);
-});
-
-player.events.on("playerError", (queue, error) => {
-  console.error("[CRITICAL PLAYER ERROR]:", error.message);
-  queue.metadata?.channel
-    ?.send(`⚠️ **Audio Stream Error:** \`${error.message}\``)
-    .catch(() => {});
-});
 
 function isAuthorizedToModify(ctx, track) {
   const member = ctx.member;
