@@ -5,7 +5,6 @@ const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 const ffmpeg = require("ffmpeg-static");
 const { execSync } = require("child_process");
 
-// 1. Explicitly export and verify FFmpeg binary path for Render Linux container
 if (ffmpeg) {
   process.env.FFMPEG_PATH = ffmpeg;
   try {
@@ -18,7 +17,6 @@ if (ffmpeg) {
   }
 }
 
-// 2. Encryption library check
 try {
   require("tweetnacl");
   console.log("[CRYPTO CHECK] tweetnacl loaded successfully.");
@@ -42,15 +40,9 @@ function getSafeImageUrl(url) {
 
 async function initMusicPlayer(client) {
   try {
-    player = new Player(client, {
-      deafenOnJoin: true,
-      lagMonitor: 1000,
-      skipFFmpeg: false,
-    });
-
     const cookie = process.env.YOUTUBE_COOKIE || "";
 
-    player.options.ytdlOptions = {
+    const ytdlConfig = {
       highWaterMark: 1 << 25,
       quality: "highestaudio",
       filter: "audioonly",
@@ -63,7 +55,19 @@ async function initMusicPlayer(client) {
       },
     };
 
-    await player.extractors.loadMulti(DefaultExtractors);
+    player = new Player(client, {
+      deafenOnJoin: true,
+      lagMonitor: 1000,
+      skipFFmpeg: false,
+      ytdlOptions: ytdlConfig,
+    });
+
+    // Load extractors with explicit cookie configuration
+    await player.extractors.loadMulti(DefaultExtractors, {
+      createStream: async (ext, url) => {
+        return null;
+      },
+    });
 
     // Track playback listener
     player.events.on("playerStart", (queue, track) => {
@@ -114,7 +118,7 @@ async function initMusicPlayer(client) {
       }
     });
 
-    // Grace period on empty queue to prevent instant disconnects on buffering gaps
+    // Prevent immediate exit when a track finishes or buffers
     player.events.on("emptyQueue", (queue) => {
       setTimeout(() => {
         if (!queue.isPlaying() && queue.tracks.size === 0) {
@@ -184,7 +188,6 @@ async function handleMusicCommands(ctx) {
   ];
   if (!musicCommands.includes(commandName)) return false;
 
-  // 1. Voice Channel Verification
   const voiceChannel = member?.voice?.channel;
   if (!voiceChannel) {
     await reply(
@@ -193,7 +196,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 2. PLAY COMMAND
+  // PLAY COMMAND
   if (commandName === "play") {
     if (!textInput) {
       await reply(
@@ -203,8 +206,15 @@ async function handleMusicCommands(ctx) {
     }
 
     try {
+      const cookie = process.env.YOUTUBE_COOKIE || "";
+
+      // Fallback search to SoundCloud if YouTube is raw query without explicit link
+      const isDirectYt =
+        textInput.includes("youtube.com") || textInput.includes("youtu.be");
+
       const searchResult = await player.search(textInput, {
         requestedBy: ctx.author,
+        searchEngine: isDirectYt ? "youtube" : "soundcloud",
       });
 
       if (!searchResult || !searchResult.tracks.length) {
@@ -226,6 +236,18 @@ async function handleMusicCommands(ctx) {
           disableEqualizer: true,
           disableResampler: true,
           disableVolume: false,
+          ytdlOptions: {
+            quality: "highestaudio",
+            highWaterMark: 1 << 25,
+            filter: "audioonly",
+            requestOptions: {
+              headers: {
+                cookie: cookie,
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              },
+            },
+          },
         },
       });
 
@@ -248,7 +270,6 @@ async function handleMusicCommands(ctx) {
     }
   }
 
-  // 3. Active Queue Resolution
   const queue = player.nodes.get(guild.id);
   const isPlayingOrPaused =
     queue && (queue.isPlaying() || queue.node.isPaused());
@@ -262,7 +283,7 @@ async function handleMusicCommands(ctx) {
 
   const currentTrack = queue.currentTrack;
 
-  // 4. AUTOPLAY TOGGLE
+  // AUTOPLAY
   if (commandName === "autoplay") {
     const isAutoplayActive = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
     if (isAutoplayActive) {
@@ -277,7 +298,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 5. PAUSE
+  // PAUSE
   if (commandName === "pause") {
     if (queue.node.isPaused()) {
       await reply(
@@ -290,7 +311,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 6. RESUME
+  // RESUME
   if (commandName === "resume") {
     if (!queue.node.isPaused()) {
       await reply(
@@ -303,7 +324,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 7. SKIP
+  // SKIP
   if (commandName === "skip") {
     if (!isAuthorizedToModify(ctx, currentTrack)) {
       await reply(
@@ -319,7 +340,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 8. STOP / CLEAR
+  // STOP
   if (commandName === "stop") {
     if (!isAuthorizedToModify(ctx, currentTrack)) {
       await reply(
@@ -334,7 +355,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 9. QUEUE INSPECTOR
+  // QUEUE
   if (commandName === "queue") {
     const tracks = queue.tracks.toArray();
     const modeBadge =
@@ -373,7 +394,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 10. NOW PLAYING
+  // NOW PLAYING
   if (commandName === "nowplaying" || commandName === "np") {
     const progress = queue.node.createProgressBar({ size: 10 }) || "[LIVE]";
     const safeThumb = getSafeImageUrl(currentTrack.thumbnail);
@@ -396,7 +417,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 11. LYRICS
+  // LYRICS
   if (commandName === "lyrics") {
     const targetTitle = textInput || currentTrack?.title;
     const targetArtist = currentTrack?.author || "Unknown Artist";
@@ -435,7 +456,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 12. VOLUME
+  // VOLUME
   if (commandName === "volume") {
     const vol = numberInput;
     if (vol === null || isNaN(vol) || vol < 0 || vol > 100) {
@@ -449,7 +470,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 13. SHUFFLE
+  // SHUFFLE
   if (commandName === "shuffle") {
     queue.tracks.shuffle();
     await reply(
