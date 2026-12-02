@@ -1,8 +1,14 @@
 // modules/music.js
-const { Player, QueueRepeatMode, QueryType } = require("discord-player");
+const { Player, QueueRepeatMode } = require("discord-player");
 const { DefaultExtractors } = require("@discord-player/extractor");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 const ffmpeg = require("ffmpeg-static");
+
+// Bind static binary path to process environment before player initialization
+if (ffmpeg) {
+  process.env.FFMPEG_PATH = ffmpeg;
+}
+
 let player = null;
 
 function getSafeImageUrl(url) {
@@ -32,6 +38,7 @@ async function initMusicPlayer(client) {
 
     await player.extractors.loadMulti(DefaultExtractors);
 
+    // Track playback listener
     player.events.on("playerStart", (queue, track) => {
       const safeThumb = getSafeImageUrl(track.thumbnail);
       const isAutoplay = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
@@ -57,17 +64,23 @@ async function initMusicPlayer(client) {
       queue.metadata?.channel?.send({ embeds: [playEmbed] }).catch(() => {});
     });
 
+    // Voice connection lifecycle logger
+    player.events.on("connection", (queue) => {
+      queue.connection?.on("stateChange", (oldState, newState) => {
+        console.log(
+          `[VOICE CONNECTION] State changed: ${oldState.status} -> ${newState.status}`,
+        );
+      });
+    });
+
     player.events.on("emptyQueue", (queue) => {
-      setTimeout(() => {
-        if (!queue.isPlaying() && queue.tracks.size === 0) {
-          queue.metadata?.channel
-            ?.send(
-              "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
-            )
-            .catch(() => {});
-          queue.connection?.disconnect();
-        }
-      }, 15000);
+      if (!queue.isPlaying()) {
+        queue.metadata?.channel
+          ?.send(
+            "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
+          )
+          .catch(() => {});
+      }
     });
 
     player.events.on("playerError", (queue, error) => {
@@ -76,17 +89,6 @@ async function initMusicPlayer(client) {
 
     player.events.on("error", (queue, error) => {
       console.error("[MUSIC GENERAL ERROR]:", error?.message || error);
-    });
-    // Add error listeners directly to player.events
-    player.events.on("debug", (queue, message) => {
-      console.log(`[PLAYER DEBUG] ${message}`);
-    });
-
-    player.events.on("playerError", (queue, error) => {
-      console.error("[CRITICAL PLAYER ERROR]:", error.message);
-      queue.metadata?.channel
-        ?.send(`⚠️ **Audio Stream Error:** \`${error.message}\``)
-        .catch(() => {});
     });
   } catch (err) {
     console.error("[INIT MUSIC ERROR]:", err);
@@ -156,14 +158,8 @@ async function handleMusicCommands(ctx) {
     }
 
     try {
-      const isDirectLink =
-        textInput.startsWith("http://") || textInput.startsWith("https://");
-
       const searchResult = await player.search(textInput, {
         requestedBy: ctx.author,
-        searchEngine: isDirectLink
-          ? QueryType.AUTO
-          : QueryType.SOUNDCLOUD_SEARCH,
       });
 
       if (!searchResult || !searchResult.tracks.length) {
@@ -172,19 +168,21 @@ async function handleMusicCommands(ctx) {
         );
         return true;
       }
+
       const { track } = await player.play(voiceChannel, searchResult, {
         nodeOptions: {
           metadata: { channel },
           volume: 80,
           bufferingTimeout: 15000,
-          leaveOnEmpty: false,
+          leaveOnEmpty: true,
+          leaveOnEmptyCooldown: 30000,
           leaveOnEnd: false,
           leaveOnStop: false,
-          ytdlOptions: {
-            quality: "highestaudio",
-            highWaterMark: 1 << 27,
-            filter: "audioonly",
-          },
+          // Disable filters that fail on headless Linux
+          disableBiquad: true,
+          disableEqualizer: true,
+          disableResampler: true,
+          disableVolume: false,
         },
       });
 
@@ -207,7 +205,7 @@ async function handleMusicCommands(ctx) {
     }
   }
 
-  // 3. Queue Resolution for Control Commands
+  // 3. Active Queue Resolution
   const queue = player.nodes.get(guild.id);
   const isPlayingOrPaused =
     queue && (queue.isPlaying() || queue.node.isPaused());
@@ -379,15 +377,12 @@ async function handleMusicCommands(ctx) {
           `> **Artist:** ${targetArtist}`,
           `> **Title:** ${targetTitle}`,
           ``,
-          `### 📖 Song Meaning`,
-          `This track explores emotional reflections on relationships, longing, and moments of introspection.`,
-          ``,
-          `### 🎙️ Excerpt`,
-          `> *"Tu hi meri manzil, tu hi sahara..."*`,
-          `> — *${targetArtist}*`,
+          `### 📖 Song Overview`,
+          `This track features reflective themes and melodic arrangements by ${targetArtist}.`,
           ``,
           `─────────────────────────────`,
-          `You can find the full lyrics by searching for the song on Google.`,
+          `Full licensed lyrics are viewable directly on search engines:`,
+          `👉 [Search on Google](https://www.google.com/search?q=${encodeURIComponent(`${targetTitle} ${targetArtist} lyrics`)})`,
         ].join("\n"),
       );
 
