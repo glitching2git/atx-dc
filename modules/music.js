@@ -1,5 +1,5 @@
 // modules/music.js
-const { Player, QueueRepeatMode } = require("discord-player");
+const { Player, QueueRepeatMode, QueryType } = require("discord-player");
 const { DefaultExtractors } = require("@discord-player/extractor");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 const ffmpeg = require("ffmpeg-static");
@@ -143,8 +143,14 @@ async function handleMusicCommands(ctx) {
     }
 
     try {
+      const isDirectLink =
+        textInput.startsWith("http://") || textInput.startsWith("https://");
+
       const searchResult = await player.search(textInput, {
         requestedBy: ctx.author,
+        searchEngine: isDirectLink
+          ? QueryType.AUTO
+          : QueryType.SOUNDCLOUD_SEARCH,
       });
 
       if (!searchResult || !searchResult.tracks.length) {
@@ -153,7 +159,6 @@ async function handleMusicCommands(ctx) {
         );
         return true;
       }
-
       const { track } = await player.play(voiceChannel, searchResult, {
         nodeOptions: {
           metadata: { channel },
@@ -161,7 +166,7 @@ async function handleMusicCommands(ctx) {
           bufferingTimeout: 3000,
           leaveOnEmpty: true,
           leaveOnEmptyCooldown: 30000,
-          leaveOnEnd: false, // Prevents instant exit race condition on Render
+          leaveOnEnd: false,
         },
       });
 
