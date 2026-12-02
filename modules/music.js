@@ -20,9 +20,11 @@ async function initMusicPlayer(client) {
     player = new Player(client, {
       deafenOnJoin: true,
       lagMonitor: 1000,
+      skipFFmpeg: false,
       ytdlOptions: {
         highWaterMark: 1 << 25,
         quality: "highestaudio",
+        filter: "audioonly",
       },
     });
 
@@ -138,11 +140,15 @@ async function handleMusicCommands(ctx) {
     try {
       const searchResult = await player.search(textInput, {
         requestedBy: ctx.author,
+        searchEngine:
+          textInput.includes("youtube.com") || textInput.includes("youtu.be")
+            ? "youtube"
+            : "soundcloud",
       });
 
       if (!searchResult || !searchResult.tracks.length) {
         await reply(
-          `<:disslike:1572178509265109124> No tracks found matching: \`${textInput}\``,
+          `<:disslike:1572178509265109124> No tracks found matching: **${textInput}**\n-# Try again new prompt or blame **Managl** <:skullcry:1571908660219609089>`,
         );
         return true;
       }
