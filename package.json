@@ -12,9 +12,11 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@discord-player/downloader": "^3.0.2",
     "@discord-player/extractor": "^7.2.0",
     "@discordjs/opus": "^0.11.0",
     "@discordjs/voice": "^0.19.2",
+    "@distube/ytdl-core": "^4.16.12",
     "@google/genai": "^3.3.0",
     "check-word": "^1.1.0",
     "discord-player": "^7.2.0",
@@ -29,6 +31,7 @@
     "openai": "^7.57.0",
     "opusscript": "^0.0.8",
     "sodium-native": "^5.2.2",
-    "tweetnacl": "^1.0.3"
+    "tweetnacl": "^1.0.3",
+    "ytdl-core": "^4.11.5"
   }
 }

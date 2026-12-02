@@ -47,7 +47,7 @@ async function initMusicPlayer(client) {
             `<a:pixelclockalarm:1571867210018852875> **Duration:** ${track.duration}`,
             `<a:lightyagamiscriptwriting:1571932284230312176> **By:** ${track.author}`,
             ``,
-            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
+            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
             `-# **Requested By:** ${track.requestedBy}`,
           ].join("\n"),
         );
@@ -58,14 +58,16 @@ async function initMusicPlayer(client) {
     });
 
     player.events.on("emptyQueue", (queue) => {
-      // Only announce leaving if nothing is actively playing
-      if (!queue.isPlaying()) {
-        queue.metadata?.channel
-          ?.send(
-            "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
-          )
-          .catch(() => {});
-      }
+      setTimeout(() => {
+        if (!queue.isPlaying() && queue.tracks.size === 0) {
+          queue.metadata?.channel
+            ?.send(
+              "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
+            )
+            .catch(() => {});
+          queue.connection?.disconnect();
+        }
+      }, 15000);
     });
 
     player.events.on("playerError", (queue, error) => {
@@ -163,10 +165,15 @@ async function handleMusicCommands(ctx) {
         nodeOptions: {
           metadata: { channel },
           volume: 80,
-          bufferingTimeout: 3000,
-          leaveOnEmpty: true,
-          leaveOnEmptyCooldown: 30000,
+          bufferingTimeout: 15000,
+          leaveOnEmpty: false,
           leaveOnEnd: false,
+          leaveOnStop: false,
+          ytdlOptions: {
+            quality: "highestaudio",
+            highWaterMark: 1 << 27,
+            filter: "audioonly",
+          },
         },
       });
 
