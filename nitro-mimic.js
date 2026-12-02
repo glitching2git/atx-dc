@@ -157,13 +157,15 @@ function getAllAvailableEmojis(client, guild) {
 }
 
 function registerNitroMimic(client) {
-  // 1. Autocomplete for Category
+  // 1. Autocomplete
   client.on("interactionCreate", async (interaction) => {
     if (!interaction.isAutocomplete()) return;
     if (interaction.commandName !== "nitro") return;
 
     try {
+      if (interaction.responded) return;
       const focusedOption = interaction.options.getFocused(true);
+
       if (focusedOption.name === "category" || focusedOption.name === "theme") {
         const query = (focusedOption.value || "").toLowerCase().trim();
         const filtered = THEMES.filter(
@@ -172,21 +174,28 @@ function registerNitroMimic(client) {
             t.value.toLowerCase().includes(query),
         ).slice(0, 25);
 
-        return await interaction.respond(
-          filtered.map((t) => ({ name: t.name, value: t.value })),
-        );
+        return await interaction
+          .respond(filtered.map((t) => ({ name: t.name, value: t.value })))
+          .catch(() => {});
       }
     } catch (err) {
-      console.error("[NITRO MIMIC] Autocomplete error:", err.message);
+      // Ignore double-respond errors gracefully
     }
   });
 
-  // 2. Slash Command Execution with Cross-Page Cart System
+  // 2. Slash Execution
   client.on("interactionCreate", async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== "nitro") return;
 
     try {
+      // Safe deferral upfront
+      if (!interaction.deferred && !interaction.replied) {
+        await interaction
+          .deferReply({ flags: [MessageFlags.Ephemeral] })
+          .catch(() => {});
+      }
+
       const statement =
         interaction.options.getString("statement")?.trim() || "";
       const selectedCategory =
@@ -196,10 +205,9 @@ function registerNitroMimic(client) {
 
       const webhook = await getOrCreateWebhook(interaction.channel, client);
       if (!webhook) {
-        return await interaction.reply({
+        return await interaction.editReply({
           content:
             "⚠️ I need `Manage Webhooks` permission in this channel to send custom emojis for you!",
-          flags: [MessageFlags.Ephemeral],
         });
       }
 
@@ -218,9 +226,8 @@ function registerNitroMimic(client) {
       }
 
       if (matchedEmojis.length === 0) {
-        return await interaction.reply({
+        return await interaction.editReply({
           content: "⚠️ No emojis are currently available in the bot cache!",
-          flags: [MessageFlags.Ephemeral],
         });
       }
 
@@ -228,9 +235,8 @@ function registerNitroMimic(client) {
       const totalPages = Math.ceil(matchedEmojis.length / PAGE_SIZE);
       let currentPage = 0;
       const MAX_TOTAL_EMOJIS = 5;
-      const basket = []; // Preserves emojis chosen across different pages!
+      const basket = [];
 
-      // Generator for UI state
       const generatePagePayload = (page) => {
         const start = page * PAGE_SIZE;
         const currentSlice = matchedEmojis.slice(start, start + PAGE_SIZE);
@@ -245,8 +251,8 @@ function registerNitroMimic(client) {
           .setCustomId(`nitro_select_${interaction.id}`)
           .setPlaceholder(
             remainingAllowed > 0
-              ? `Select emojis from this page (${basket.length}/${MAX_TOTAL_EMOJIS} chosen)...`
-              : "Cart full (5/5). Click 'Send Emojis' to dispatch!",
+              ? `Select emojis (${basket.length}/${MAX_TOTAL_EMOJIS} chosen)...`
+              : "Cart full (5/5). Click Send Emojis!",
           )
           .setMinValues(1)
           .setMaxValues(maxPickOnThisPage)
@@ -261,7 +267,6 @@ function registerNitroMimic(client) {
 
         const menuRow = new ActionRowBuilder().addComponents(selectMenu);
 
-        // Control Buttons
         const buttonRow = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
             .setCustomId(`nitro_prev_${interaction.id}`)
@@ -296,51 +301,57 @@ function registerNitroMimic(client) {
         return {
           content: promptLines.join("\n"),
           components: [menuRow, buttonRow],
-          flags: [MessageFlags.Ephemeral],
         };
       };
 
-      const promptMsg = await interaction.reply({
-        ...generatePagePayload(currentPage),
-        fetchReply: true,
-      });
+      const promptMsg = await interaction.editReply(
+        generatePagePayload(currentPage),
+      );
 
       const collector = promptMsg.createMessageComponentCollector({
         time: 120000,
       });
 
       collector.on("collect", async (i) => {
-        if (i.user.id !== interaction.user.id) return;
+        if (i.user.id !== interaction.user.id) {
+          return i.reply({
+            content: "⚠️ Run `/nitro` to use your own selector!",
+            flags: [MessageFlags.Ephemeral],
+          });
+        }
 
-        // 1. Next Page (Basket is preserved)
         if (i.customId === `nitro_next_${interaction.id}`) {
           if (currentPage < totalPages - 1) currentPage++;
-          return await i.update(generatePagePayload(currentPage));
+          return await i
+            .update(generatePagePayload(currentPage))
+            .catch(() => {});
         }
 
-        // 2. Previous Page (Basket is preserved)
         if (i.customId === `nitro_prev_${interaction.id}`) {
           if (currentPage > 0) currentPage--;
-          return await i.update(generatePagePayload(currentPage));
+          return await i
+            .update(generatePagePayload(currentPage))
+            .catch(() => {});
         }
 
-        // 3. Clear Basket
         if (i.customId === `nitro_clear_${interaction.id}`) {
           basket.length = 0;
-          return await i.update(generatePagePayload(currentPage));
+          return await i
+            .update(generatePagePayload(currentPage))
+            .catch(() => {});
         }
 
-        // 4. Accumulate Selected Emojis from current page
         if (i.customId === `nitro_select_${interaction.id}`) {
           for (const emojiTag of i.values) {
             if (basket.length < MAX_TOTAL_EMOJIS) {
               basket.push(emojiTag);
             }
           }
-          return await i.update(generatePagePayload(currentPage));
+          return await i
+            .update(generatePagePayload(currentPage))
+            .catch(() => {});
         }
 
-        // 5. Send Basket
         if (i.customId === `nitro_send_${interaction.id}`) {
           const selectedEmojiTags = basket.join(" ");
           const finalMessage = statement
@@ -374,7 +385,7 @@ function registerNitroMimic(client) {
         }
       });
     } catch (err) {
-      console.error("[NITRO MIMIC] Execution error:", err);
+      console.error("[NITRO MIMIC] Execution error:", err.message);
     }
   });
 

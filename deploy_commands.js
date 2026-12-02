@@ -262,7 +262,59 @@ const commands = [
         .setRequired(false),
     ),
 
-  // 8. Nitro Mimic Command
+  // 8. Music Suite
+  new SlashCommandBuilder()
+    .setName("play")
+    .setDescription(
+      "Play a song, playlist, or search query (YouTube / Spotify)",
+    )
+    .addStringOption((opt) =>
+      opt
+        .setName("query")
+        .setDescription("Song name, YouTube URL, or Spotify URL")
+        .setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("autoplay")
+    .setDescription("Toggle continuous smart autoplay when the queue finishes"),
+  new SlashCommandBuilder()
+    .setName("skip")
+    .setDescription("Skip current track (Requestor / Admin only)"),
+  new SlashCommandBuilder()
+    .setName("pause")
+    .setDescription("Pause current track"),
+  new SlashCommandBuilder().setName("resume").setDescription("Resume playback"),
+  new SlashCommandBuilder()
+    .setName("stop")
+    .setDescription("Stop playback and clear queue (DJ / Admin only)"),
+  new SlashCommandBuilder()
+    .setName("queue")
+    .setDescription("View upcoming songs in the queue"),
+  new SlashCommandBuilder()
+    .setName("nowplaying")
+    .setDescription("Display current playing song with progress bar"),
+  new SlashCommandBuilder()
+    .setName("lyrics")
+    .setDescription("View song insights and excerpt lyrics")
+    .addStringOption((opt) =>
+      opt.setName("song").setDescription("Song title").setRequired(false),
+    ),
+  new SlashCommandBuilder()
+    .setName("volume")
+    .setDescription("Adjust playback volume (0-100)")
+    .addIntegerOption((opt) =>
+      opt
+        .setName("count")
+        .setDescription("Volume percentage")
+        .setMinValue(0)
+        .setMaxValue(100)
+        .setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("shuffle")
+    .setDescription("Shuffle upcoming songs in queue"),
+
+  // 9. Nitro Mimic Command
   new SlashCommandBuilder()
     .setName("nitro")
     .setDescription("Send messages with custom emojis without Discord Nitro!")

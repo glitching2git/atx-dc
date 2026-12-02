@@ -19,6 +19,7 @@ const {
   logActivity,
 } = require("./services/database");
 const UserProfile = require("./models/UserProfile");
+
 const { loadAppEmojis, EMOJIS } = require("./config/emojis");
 const { registerNitroMimic } = require("./nitro-mimic");
 const {
@@ -43,29 +44,31 @@ const {
 const { handleSocialCommands } = require("./modules/social");
 const { handleUtilityCommands } = require("./modules/utility");
 const { handleIdentityCommands } = require("./modules/identity");
+const { initMusicPlayer, handleMusicCommands } = require("./modules/music");
 
 process.on("unhandledRejection", (reason) =>
-  console.error("[Process Guard] Unhandled Rejection:", reason),
+  console.error(
+    "[Process Guard] Unhandled Rejection:",
+    reason?.message || reason,
+  ),
 );
 process.on("uncaughtException", (error) =>
-  console.error("[Process Guard] Uncaught Exception:", error),
+  console.error("[Process Guard] Uncaught Exception:", error?.message || error),
 );
 
-// Connect Database
 connectDB();
 
-// Initialize Client
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildVoiceStates,
   ],
   partials: [Partials.Channel, Partials.Message],
 });
 
-// Express Web Documentation Server
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -95,55 +98,65 @@ app.listen(PORT, () => {
   console.log(`[HTTP CORE] Cyber Terminal running on port ${PORT}`);
 });
 
-// Central Command Dispatcher
 async function executeCommand(ctx) {
   await getOrCreateDiscordUser(ctx.author, ctx.member);
 
-  // 1. Mini-Games
+  // 1. Music Commands
+  const musicHandled = await handleMusicCommands(ctx);
+  if (musicHandled) return;
+
+  // 2. Mini-Games
   const gameHandled = await handleGameCommands(ctx);
   if (gameHandled) return;
 
-  // 2. Social Commands
+  // 3. Social Commands
   const socialHandled = await handleSocialCommands(ctx);
   if (socialHandled) return;
 
-  // 3. AI & Utilities
+  // 4. AI & Utilities
   const utilHandled = await handleUtilityCommands(ctx);
   if (utilHandled) return;
 
-  // 4. Identity & Moderation
+  // 5. Identity & Moderation
   await handleIdentityCommands(ctx);
 }
 
-// Lifecycle
 client.once(Events.ClientReady, async () => {
   console.log(`[DISCORD] ATX Bot is live as ${client.user.tag}`);
   client.user.setActivity("ATX Discord Server ⚔️ 24/7", { type: 3 });
 
   await loadAppEmojis(client);
+  await initMusicPlayer(client);
   registerNitroMimic(client);
 });
 
 // Slash Command Handler
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
+  // Let nitro-mimic.js handle /nitro entirely
   if (interaction.commandName === "nitro") return;
 
   const isPrivate =
     interaction.commandName === "secret" ||
     interaction.commandName === "report";
 
-  await interaction
-    .deferReply({
-      flags: isPrivate ? [MessageFlags.Ephemeral] : undefined,
-    })
-    .catch(() => {});
+  try {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({
+        flags: isPrivate ? [MessageFlags.Ephemeral] : undefined,
+      });
+    }
+  } catch (e) {
+    return;
+  }
 
   const targetUser = interaction.options.getUser("target");
   const timeOption = interaction.options.getString("time");
   const reminderOption = interaction.options.getString("reminder");
 
   const textInput =
+    interaction.options.getString("query") ||
+    interaction.options.getString("song") ||
     interaction.options.getString("prompt") ||
     interaction.options.getString("topic") ||
     interaction.options.getString("text") ||
@@ -158,36 +171,50 @@ client.on(Events.InteractionCreate, async (interaction) => {
     interaction.options.getInteger("count") ||
     interaction.options.getInteger("hours");
 
-  await executeCommand({
-    commandName: interaction.commandName,
-    author: interaction.user,
-    member: interaction.member,
-    channel: interaction.channel,
-    guild: interaction.guild,
-    args: timeOption ? [timeOption, reminderOption].filter(Boolean) : [],
-    targetUser,
-    textInput,
-    numberInput,
-    client,
-    isSlash: true,
-    reply: async (payload) => {
-      try {
-        if (typeof payload === "string")
-          return await interaction.editReply({ content: payload });
-        return await interaction.editReply(payload);
-      } catch (err) {
-        if (typeof payload === "string")
-          return await interaction
-            .followUp({ content: payload })
-            .catch(() => {});
-        return await interaction.followUp(payload).catch(() => {});
-      }
-    },
-    deleteOriginal: null,
-  });
+  try {
+    await executeCommand({
+      commandName: interaction.commandName,
+      author: interaction.user,
+      member: interaction.member,
+      channel: interaction.channel,
+      guild: interaction.guild,
+      args: timeOption ? [timeOption, reminderOption].filter(Boolean) : [],
+      targetUser,
+      textInput,
+      numberInput,
+      client,
+      isSlash: true,
+      deleteReply: () => interaction.deleteReply().catch(() => {}),
+      reply: async (payload) => {
+        try {
+          const body =
+            typeof payload === "string" ? { content: payload } : payload;
+          if (interaction.deferred || interaction.replied) {
+            return await interaction.editReply(body);
+          }
+          return await interaction.reply(body);
+        } catch (err) {
+          try {
+            const body =
+              typeof payload === "string" ? { content: payload } : payload;
+            return await interaction.followUp(body);
+          } catch (followErr) {
+            // Suppress secondary follow-up logging
+          }
+        }
+      },
+      deleteOriginal: null,
+    });
+  } catch (fatalErr) {
+    console.error(
+      `[EXEC ERROR on /${interaction.commandName}]:`,
+      fatalErr.message,
+    );
+    await interaction.deleteReply().catch(() => {});
+  }
 });
 
-// Real-Time Chat Message Handler
+// Chat Message Handler
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
 
@@ -196,14 +223,11 @@ client.on(Events.MessageCreate, async (message) => {
   const content = message.content.trim();
   const lower = content.toLowerCase();
 
-  // ==========================================
-  // REAL-TIME MINI-GAME EVALUATION
-  // ==========================================
+  // Mini-Games Evaluation
   if (activeGames.has(message.channel.id)) {
     const game = activeGames.get(message.channel.id);
     const text = message.content.trim();
 
-    // Emergency Stop
     if (lower === "!stopgame" || lower === "/stopgame") {
       const hostId = game.startedBy || game.playerList?.[0];
       const isAdmin =
@@ -233,7 +257,6 @@ client.on(Events.MessageCreate, async (message) => {
       );
     }
 
-    // 1. Guess The Number (1-100) — Normal Free-Guess Mode
     if (game.type === "guessnumber") {
       const guess = parseInt(text, 10);
       if (!isNaN(guess) && guess >= 1 && guess <= 100) {
@@ -273,7 +296,6 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 2. Math Rush (Multi-Variable Equations)
     if (game.type === "mathrush") {
       if (evaluateMathGuess(text, game.numbers, game.target)) {
         if (game.isSolving) return;
@@ -305,7 +327,6 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 3. Quick-Fire Anagram Duel
     if (game.type === "anagram") {
       const cleanWord = text.toUpperCase().replace(/[^A-Z]/g, "");
       if (cleanWord.length >= game.minLen && !game.solvedWords.has(cleanWord)) {
@@ -359,7 +380,6 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
-    // 4. Continuous Single-Player Games
     if (["unscramble", "fasttype", "quiz", "emojigame"].includes(game.type)) {
       const cleanGuess = lower
         .replace(/[^a-z0-9\s]/g, "")
@@ -433,7 +453,7 @@ client.on(Events.MessageCreate, async (message) => {
     }
   }
 
-  // Conversational response check
+  // Conversational response
   let isReplyingToBot = false;
   if (message.reference && message.reference.messageId) {
     try {
@@ -460,7 +480,7 @@ client.on(Events.MessageCreate, async (message) => {
 
     if (!cleanPrompt) {
       return message.reply(
-        "### Need assistance? <:cutie:1571805401194823730>\nAsk anything or explore **/help**!",
+        "### Need assistance <:cutie:1571805401194823730>?\n-# Ask anything or explore **/help**!",
       );
     }
 
@@ -479,7 +499,7 @@ client.on(Events.MessageCreate, async (message) => {
     return;
   }
 
-  // Prefix commands (!command)
+  // Prefix commands
   if (content.startsWith("!")) {
     const args = content.slice(1).trim().split(/\s+/);
     const commandName = args.shift().toLowerCase();
@@ -505,6 +525,7 @@ client.on(Events.MessageCreate, async (message) => {
       numberInput: parseInt(args[0], 10) || null,
       client,
       isSlash: false,
+      deleteReply: () => {},
       reply: (payload) => message.reply(payload),
       deleteOriginal: () => message.delete().catch(() => {}),
     });

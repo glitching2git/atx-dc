@@ -1,0 +1,386 @@
+// modules/music.js
+const { Player, QueueRepeatMode } = require("discord-player");
+const { DefaultExtractors } = require("@discord-player/extractor");
+const { EmbedBuilder, PermissionsBitField } = require("discord.js");
+
+let player = null;
+
+function getSafeImageUrl(url) {
+  if (
+    typeof url === "string" &&
+    (url.startsWith("http://") || url.startsWith("https://"))
+  ) {
+    return url;
+  }
+  return null;
+}
+
+async function initMusicPlayer(client) {
+  try {
+    player = new Player(client, {
+      deafenOnJoin: true,
+      lagMonitor: 1000,
+      ytdlOptions: {
+        highWaterMark: 1 << 25,
+        quality: "highestaudio",
+      },
+    });
+
+    await player.extractors.loadMulti(DefaultExtractors);
+
+    player.events.on("playerStart", (queue, track) => {
+      const safeThumb = getSafeImageUrl(track.thumbnail);
+      const isAutoplay = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
+
+      const playEmbed = new EmbedBuilder()
+        .setColor(0x00f3ff)
+        .setAuthor({
+          name: isAutoplay ? "AUTOPLAY ♾️" : "NOW PLAYING 🎶",
+        })
+        .setDescription(
+          [
+            `### ${track.title}`,
+            `<a:pixelclockalarm:1571867210018852875> **Duration:** ${track.duration}`,
+            `<a:lightyagamiscriptwriting:1571932284230312176> **By:** ${track.author}`,
+            ``,
+            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
+            `-# **Requested By:** ${track.requestedBy}`,
+          ].join("\n"),
+        );
+
+      if (safeThumb) playEmbed.setThumbnail(safeThumb);
+
+      queue.metadata?.channel?.send({ embeds: [playEmbed] }).catch(() => {});
+    });
+
+    player.events.on("emptyQueue", (queue) => {
+      queue.metadata?.channel
+        ?.send(
+          "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
+        )
+        .catch(() => {});
+    });
+
+    player.events.on("playerError", (queue, error) => {
+      console.error("[MUSIC PLAYER ERROR]:", error.message);
+    });
+
+    player.events.on("error", (queue, error) => {
+      console.error("[MUSIC GENERAL ERROR]:", error.message);
+    });
+  } catch (err) {
+    console.error("[INIT MUSIC ERROR]:", err);
+  }
+}
+
+function isAuthorizedToModify(ctx, track) {
+  const member = ctx.member;
+  const userId = ctx.author?.id || ctx.user?.id;
+
+  const isAdmin =
+    member?.permissions?.has(PermissionsBitField.Flags.Administrator) ||
+    member?.permissions?.has(PermissionsBitField.Flags.ManageGuild);
+
+  const hasDjRole = member?.roles?.cache?.some(
+    (r) => r.name.toLowerCase() === "admin",
+  );
+
+  const isRequestor = track?.requestedBy?.id === userId;
+  return Boolean(isAdmin || hasDjRole || isRequestor);
+}
+
+async function handleMusicCommands(ctx) {
+  const {
+    commandName,
+    member,
+    channel,
+    guild,
+    textInput,
+    numberInput,
+    reply,
+    deleteReply,
+  } = ctx;
+
+  const musicCommands = [
+    "play",
+    "autoplay",
+    "pause",
+    "resume",
+    "skip",
+    "stop",
+    "queue",
+    "nowplaying",
+    "np",
+    "lyrics",
+    "volume",
+    "shuffle",
+  ];
+  if (!musicCommands.includes(commandName)) return false;
+
+  // 1. Voice Channel Verification
+  const voiceChannel = member?.voice?.channel;
+  if (!voiceChannel) {
+    await reply(
+      "<:redcardpenalty:1571939410977620059> **You must join a voice channel first to use music commands!**",
+    );
+    return true;
+  }
+
+  // 2. PLAY COMMAND
+  if (commandName === "play") {
+    if (!textInput) {
+      await reply(
+        "<:redcardpenalty:1571939410977620059> Please provide a song name, YouTube or Spotify link!",
+      );
+      return true;
+    }
+
+    try {
+      const searchResult = await player.search(textInput, {
+        requestedBy: ctx.author,
+      });
+
+      if (!searchResult || !searchResult.tracks.length) {
+        await reply(
+          `<:disslike:1572178509265109124> No tracks found matching: \`${textInput}\``,
+        );
+        return true;
+      }
+
+      const { track } = await player.play(voiceChannel, searchResult, {
+        nodeOptions: {
+          metadata: { channel },
+          volume: 80,
+          leaveOnEmpty: true,
+          leaveOnEmptyCooldown: 30000,
+          leaveOnEnd: true,
+          leaveOnEndCooldown: 60000,
+        },
+      });
+
+      const isPlaylist = Boolean(searchResult.playlist);
+      await reply(
+        isPlaylist
+          ? `<a:approvedCorrect:1572188241245900890> Enqueued playlist **${searchResult.playlist.title}** (${searchResult.tracks.length} songs)!`
+          : `<a:approvedCorrect:1572188241245900890> Added to queue: **${track.title}** [\`${track.duration}\`]`,
+      );
+      return true;
+    } catch (err) {
+      console.error("[MUSIC PLAY ERROR]:", err.message);
+      if (deleteReply) await deleteReply();
+      await channel
+        .send(
+          "<:redcardpenalty:1571939410977620059> Failed to stream audio. Please verify your link or search query.",
+        )
+        .catch(() => {});
+      return true;
+    }
+  }
+
+  // 3. Queue Check for Playback Controls
+  const queue = player.nodes.get(guild.id);
+  const isPlayingOrPaused =
+    queue && (queue.isPlaying() || queue.node.isPaused());
+
+  if (!queue || !isPlayingOrPaused) {
+    await reply(
+      "<:disslike:1572178509265109124> No music is currently playing in this server!",
+    );
+    return true;
+  }
+
+  const currentTrack = queue.currentTrack;
+
+  // 4. AUTOPLAY TOGGLE
+  if (commandName === "autoplay") {
+    const isAutoplayActive = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
+    if (isAutoplayActive) {
+      queue.setRepeatMode(QueueRepeatMode.OFF);
+      await reply("<a:autoplayoff:1577651434550198412> **Autoplay disabled.**");
+    } else {
+      queue.setRepeatMode(QueueRepeatMode.AUTOPLAY);
+      await reply(
+        "<:autoplay:1577643634688393216> **Autoplay enabled!**\n-# **Now sit back and enjoy music <a:djSongParty:1577629083217694850>**",
+      );
+    }
+    return true;
+  }
+
+  // 5. PAUSE
+  if (commandName === "pause") {
+    if (queue.node.isPaused()) {
+      await reply(
+        "<:redcardpenalty:1571939410977620059> Playback is already paused. Use `/resume`.",
+      );
+      return true;
+    }
+    queue.node.pause();
+    await reply("<:pause:1577634471157694554> **Playback paused**");
+    return true;
+  }
+
+  // 6. RESUME
+  if (commandName === "resume") {
+    if (!queue.node.isPaused()) {
+      await reply(
+        "<:redcardpenalty:1571939410977620059> Music is already playing!",
+      );
+      return true;
+    }
+    queue.node.resume();
+    await reply("<:resume:1577634468632596551> **Playback resumed**");
+    return true;
+  }
+
+  // 7. SKIP
+  if (commandName === "skip") {
+    if (!isAuthorizedToModify(ctx, currentTrack)) {
+      await reply(
+        `<:stopsignal:1577634486990934116> **Access Denied:** Only the requester (${currentTrack.requestedBy}) or an **Admin** can skip this track!`,
+      );
+      return true;
+    }
+    const skippedTitle = currentTrack?.title || "Track";
+    queue.node.skip();
+    await reply(
+      `Skipped **${skippedTitle}** <:skip:1577635236383031307><:skip:1577635236383031307>`,
+    );
+    return true;
+  }
+
+  // 8. STOP / CLEAR
+  if (commandName === "stop") {
+    if (!isAuthorizedToModify(ctx, currentTrack)) {
+      await reply(
+        "<:redcardpenalty:1571939410977620059> Only **Requester** or **Admin** can stop the entire queue!",
+      );
+      return true;
+    }
+    queue.delete();
+    await reply(
+      "<:stopsignal:1577634486990934116> **Playback stopped and queue cleared!**",
+    );
+    return true;
+  }
+
+  // 9. QUEUE INSPECTOR
+  if (commandName === "queue") {
+    const tracks = queue.tracks.toArray();
+    const modeBadge =
+      queue.repeatMode === QueueRepeatMode.AUTOPLAY
+        ? " • <:autoplay:1577643634688393216> ON"
+        : "";
+
+    if (!tracks.length) {
+      await reply(
+        `<a:musicalnotesSong:1577635851876438056> **Now Playing:** ${currentTrack.title}\n*No upcoming songs in queue${modeBadge}*`,
+      );
+      return true;
+    }
+
+    const queueList = tracks
+      .slice(0, 10)
+      .map((t, idx) => `${idx + 1}. **${t.title}** - \`${t.duration}\``)
+      .join("\n");
+
+    const embed = new EmbedBuilder()
+      .setColor(0x00f3ff)
+      .setTitle(`Music Queue (${tracks.length + 1} Tracks)${modeBadge}`)
+      .setDescription(
+        [
+          `**<a:musicalnotesSong:1577635851876438056> Now Playing:** ${currentTrack.title}`,
+          ``,
+          `### Up Next:`,
+          queueList,
+          tracks.length > 10
+            ? `\n*...and ${tracks.length - 10} more tracks <a:musicalnotesSong:1577635851876438056>*`
+            : "",
+        ].join("\n"),
+      );
+
+    await reply({ embeds: [embed] });
+    return true;
+  }
+
+  // 10. NOW PLAYING
+  if (commandName === "nowplaying" || commandName === "np") {
+    const progress = queue.node.createProgressBar({ size: 10 }) || "[LIVE]";
+    const safeThumb = getSafeImageUrl(currentTrack.thumbnail);
+
+    const embed = new EmbedBuilder()
+      .setColor(0x00f3ff)
+      .setTitle("<a:musicalnotesSong:1577635851876438056> Now Playing")
+      .setDescription(
+        [
+          `### ${currentTrack.title}`,
+          `> ${progress}`,
+          ``,
+          `-# <:autoplay:1577643634688393216> **Autoplay:** ${queue.repeatMode === QueueRepeatMode.AUTOPLAY ? "ON" : "OFF"}`,
+        ].join("\n"),
+      );
+
+    if (safeThumb) embed.setThumbnail(safeThumb);
+
+    await reply({ embeds: [embed] });
+    return true;
+  }
+
+  // 11. LYRICS IN-EMBED INSIGHTS & EXCERPT
+  if (commandName === "lyrics") {
+    const targetTitle = textInput || currentTrack?.title;
+    const targetArtist = currentTrack?.author || "Unknown Artist";
+
+    if (!targetTitle) {
+      await reply(
+        "<a:warningAlert:1571926598804971740> No track is currently playing. Provide a title like `/lyrics song:<title>`.",
+      );
+      return true;
+    }
+
+    const safeThumb = getSafeImageUrl(currentTrack?.thumbnail);
+
+    const embed = new EmbedBuilder()
+      .setColor(0xffd700)
+      //   .setTitle(`${targetTitle}`)
+      .setDescription(
+        [
+          `<a:IdeaLightbulbGlow:1576571115113947317> **Command needs fix!**`,
+        ].join("\n"),
+      );
+
+    if (safeThumb) embed.setThumbnail(safeThumb);
+
+    await reply({ embeds: [embed] });
+    return true;
+  }
+
+  // 12. VOLUME
+  if (commandName === "volume") {
+    const vol = numberInput;
+    if (vol === null || isNaN(vol) || vol < 0 || vol > 100) {
+      await reply(
+        `<:volume:1577640042539651202> Current volume is **${queue.node.volume}%**. Use \`/volume count:<0-100>\` to adjust.`,
+      );
+      return true;
+    }
+    queue.node.setVolume(vol);
+    await reply(`<:volume:1577640042539651202> Volume adjusted to **${vol}%**`);
+    return true;
+  }
+
+  // 13. SHUFFLE
+  if (commandName === "shuffle") {
+    queue.tracks.shuffle();
+    await reply(
+      "<:shuffle:1577641108689788928> **The queue has been shuffled!**",
+    );
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = {
+  initMusicPlayer,
+  handleMusicCommands,
+};
