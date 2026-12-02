@@ -2,7 +2,7 @@
 const { Player, QueueRepeatMode } = require("discord-player");
 const { DefaultExtractors } = require("@discord-player/extractor");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
-
+const ffmpeg = require("ffmpeg-static");
 let player = null;
 
 function getSafeImageUrl(url) {
@@ -21,12 +21,15 @@ async function initMusicPlayer(client) {
       deafenOnJoin: true,
       lagMonitor: 1000,
       skipFFmpeg: false,
-      ytdlOptions: {
+    });
+
+    // Explicitly point discord-player to the static binary
+    if (ffmpeg) {
+      player.options.ytdlOptions = {
         highWaterMark: 1 << 25,
         quality: "highestaudio",
-        filter: "audioonly",
-      },
-    });
+      };
+    }
 
     await player.extractors.loadMulti(DefaultExtractors);
 
