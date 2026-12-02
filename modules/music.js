@@ -1,32 +1,8 @@
 // modules/music.js
-const { Player, QueueRepeatMode } = require("discord-player");
-const { DefaultExtractors } = require("@discord-player/extractor");
+const { LavalinkManager } = require("lavalink-client");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
-const ffmpeg = require("ffmpeg-static");
-const { execSync } = require("child_process");
 
-if (ffmpeg) {
-  process.env.FFMPEG_PATH = ffmpeg;
-  try {
-    const version = execSync(`"${ffmpeg}" -version`).toString().split("\n")[0];
-    console.log(`[FFMPEG CHECK] Ready: ${version}`);
-  } catch (err) {
-    console.error(
-      `[FFMPEG CHECK ERROR]: Unable to execute binary: ${err.message}`,
-    );
-  }
-}
-
-try {
-  require("tweetnacl");
-  console.log("[CRYPTO CHECK] tweetnacl loaded successfully.");
-} catch {
-  console.warn(
-    "[CRYPTO CHECK] tweetnacl missing. Native encryption fallback may fail.",
-  );
-}
-
-let player = null;
+let lavalink = null;
 
 function getSafeImageUrl(url) {
   if (
@@ -38,113 +14,156 @@ function getSafeImageUrl(url) {
   return null;
 }
 
-async function initMusicPlayer(client) {
-  try {
-    const cookie = process.env.YOUTUBE_COOKIE || "";
-
-    const ytdlConfig = {
-      highWaterMark: 1 << 25,
-      quality: "highestaudio",
-      filter: "audioonly",
-      requestOptions: {
-        headers: {
-          cookie: cookie,
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        },
-      },
-    };
-
-    player = new Player(client, {
-      deafenOnJoin: true,
-      lagMonitor: 1000,
-      skipFFmpeg: false,
-      ytdlOptions: ytdlConfig,
-    });
-
-    // Load extractors with explicit cookie configuration
-    await player.extractors.loadMulti(DefaultExtractors, {
-      createStream: async (ext, url) => {
-        return null;
-      },
-    });
-
-    // Track playback listener
-    player.events.on("playerStart", (queue, track) => {
-      const safeThumb = getSafeImageUrl(track.thumbnail);
-      const isAutoplay = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
-
-      const playEmbed = new EmbedBuilder()
-        .setColor(0x00f3ff)
-        .setAuthor({
-          name: isAutoplay ? "AUTOPLAY ♾️" : "NOW PLAYING 🎶",
-        })
-        .setDescription(
-          [
-            `### ${track.title}`,
-            `<a:pixelclockalarm:1571867210018852875> **Duration:** ${track.duration}`,
-            `<a:lightyagamiscriptwriting:1571932284230312176> **By:** ${track.author}`,
-            ``,
-            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
-            `-# **Requested By:** ${track.requestedBy}`,
-          ].join("\n"),
-        );
-
-      if (safeThumb) playEmbed.setThumbnail(safeThumb);
-
-      queue.metadata?.channel?.send({ embeds: [playEmbed] }).catch(() => {});
-    });
-
-    // Voice connection and audio player event logging
-    player.events.on("connection", (queue) => {
-      queue.connection?.on("stateChange", (oldState, newState) => {
-        console.log(
-          `[VOICE CONNECTION] State changed: ${oldState.status} -> ${newState.status}`,
-        );
-      });
-
-      const audioPlayer =
-        queue.node?.tasks?.audioPlayer || queue.dispatcher?.audioPlayer;
-
-      if (audioPlayer) {
-        audioPlayer.on("stateChange", (oldState, newState) => {
-          console.log(
-            `[AUDIO PLAYER] State: ${oldState.status} -> ${newState.status}`,
-          );
-        });
-        audioPlayer.on("error", (err) => {
-          console.error("[AUDIO PLAYER ERROR]:", err.message);
-        });
-      }
-    });
-
-    // Prevent immediate exit when a track finishes or buffers
-    player.events.on("emptyQueue", (queue) => {
-      setTimeout(() => {
-        if (!queue.isPlaying() && queue.tracks.size === 0) {
-          queue.metadata?.channel
-            ?.send(
-              "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
-            )
-            .catch(() => {});
-          queue.connection?.disconnect();
-        }
-      }, 5000);
-    });
-
-    player.events.on("playerError", (queue, error) => {
-      console.error("[MUSIC PLAYER ERROR]:", error?.message || error);
-    });
-
-    player.events.on("error", (queue, error) => {
-      console.error("[MUSIC GENERAL ERROR]:", error?.message || error);
-    });
-  } catch (err) {
-    console.error("[INIT MUSIC ERROR]:", err);
-  }
+function formatDuration(ms) {
+  if (!ms || isNaN(ms)) return "00:00";
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor((ms % 60000) / 1000)
+    .toString()
+    .padStart(2, "0");
+  return `${minutes}:${seconds}`;
 }
 
-function isAuthorizedToModify(ctx, track) {
+function initLavalink(client) {
+  lavalink = new LavalinkManager({
+    nodes: [
+      {
+        authorization: "youshallnotpass",
+        host: "lavalink.jirayu.net",
+        port: 443,
+        secure: true,
+        id: "Node-Jirayu",
+        retryAmount: 5,
+        retryDelay: 3000,
+        requestOptions: {
+          rejectUnauthorized: false,
+        },
+      },
+      {
+        authorization: "https://discord.gg/serenetia",
+        host: "lavalink.serenetia.com",
+        port: 443,
+        secure: true,
+        id: "Node-Serenetia",
+        retryAmount: 5,
+        retryDelay: 3000,
+        requestOptions: {
+          rejectUnauthorized: false,
+        },
+      },
+    ],
+    sendToShard: (guildId, payload) => {
+      const guild = client.guilds.cache.get(guildId);
+      if (guild) guild.shard.send(payload);
+    },
+    client: {
+      id: client.user.id,
+      username: client.user.username,
+    },
+    autoSkip: true,
+    playerOptions: {
+      defaultSearchPlatform: "ytsearch",
+      onDisconnect: {
+        autoReconnect: true,
+        destroyPlayer: false,
+      },
+    },
+  });
+
+  lavalink.nodeManager.on("connect", (node) => {
+    console.log(`[LAVALINK] Connected successfully to node: ${node.id}`);
+  });
+
+  lavalink.nodeManager.on("error", (node, error) => {
+    console.error(`[LAVALINK] Node ${node.id} error:`, error.message);
+  });
+
+  lavalink.on("trackStart", (player, track) => {
+    const channel = client.channels.cache.get(player.textChannelId);
+    if (!channel) return;
+
+    const safeThumb = getSafeImageUrl(track.info.artworkUrl);
+    const duration = formatDuration(track.info.duration);
+
+    const playEmbed = new EmbedBuilder()
+      .setColor(0x00f3ff)
+      .setAuthor({
+        name: player.get("autoplay") ? "AUTOPLAY ♾️" : "NOW PLAYING 🎶",
+      })
+      .setDescription(
+        [
+          `### ${track.info.title}`,
+          `<a:pixelclockalarm:1571867210018852875> **Duration:** \`${duration}\``,
+          ``,
+          `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
+          `-# **Requested By:** <@${track.userData?.requesterId || client.user.id}>`,
+        ].join("\n"),
+      );
+
+    if (safeThumb) playEmbed.setThumbnail(safeThumb);
+    channel.send({ embeds: [playEmbed] }).catch(() => {});
+  });
+
+  // Autoplay and Queue End Lifecycle
+  lavalink.on("queueEnd", async (player) => {
+    const channel = client.channels.cache.get(player.textChannelId);
+
+    if (player.get("autoplay")) {
+      const playedHistory = new Set();
+      if (player.queue.previous && Array.isArray(player.queue.previous)) {
+        player.queue.previous.forEach((t) => {
+          if (t?.info?.identifier) playedHistory.add(t.info.identifier);
+        });
+      }
+      if (player.queue.current?.info?.identifier) {
+        playedHistory.add(player.queue.current.info.identifier);
+      }
+
+      const seedTrack = player.queue.previous?.[0] || player.queue.current;
+
+      if (seedTrack?.info?.identifier) {
+        try {
+          const res = await player.search(
+            {
+              query: `https://www.youtube.com/watch?v=${seedTrack.info.identifier}&list=RD${seedTrack.info.identifier}`,
+            },
+            { id: client.user.id },
+          );
+
+          if (res?.tracks?.length > 0) {
+            const nextTrack = res.tracks.find(
+              (t) =>
+                !playedHistory.has(t.info.identifier) &&
+                t.info.title.toLowerCase() !==
+                  seedTrack.info.title.toLowerCase(),
+            );
+            const chosenTrack = nextTrack || res.tracks[1] || res.tracks[0];
+
+            if (chosenTrack) {
+              chosenTrack.userData = { requesterId: client.user.id };
+              await player.queue.add(chosenTrack);
+              return await player.play();
+            }
+          }
+        } catch (err) {
+          console.error("[AUTOPLAY ERROR]:", err.message);
+        }
+      }
+    }
+
+    if (channel) {
+      channel
+        .send(
+          "<:emptybox:1577630897057046548> The queue has ended. Leaving vc rn!\n-# **I can't sit here idle like you, use \`!autoplay\`**",
+        )
+        .catch(() => {});
+    }
+    player.destroy();
+  });
+
+  lavalink.init({ id: client.user.id, username: client.user.username });
+}
+
+function isAuthorizedToModify(ctx, player) {
   const member = ctx.member;
   const userId = ctx.author?.id || ctx.user?.id;
 
@@ -155,8 +174,8 @@ function isAuthorizedToModify(ctx, track) {
   const hasDjRole = member?.roles?.cache?.some(
     (r) => r.name.toLowerCase() === "admin",
   );
+  const isRequestor = player?.queue?.current?.userData?.requesterId === userId;
 
-  const isRequestor = track?.requestedBy?.id === userId;
   return Boolean(isAdmin || hasDjRole || isRequestor);
 }
 
@@ -196,159 +215,188 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // PLAY COMMAND
+  // PLAY
   if (commandName === "play") {
     if (!textInput) {
       await reply(
-        "<:redcardpenalty:1571939410977620059> Please provide a song name, YouTube or Spotify link!",
+        "<:redcardpenalty:1571939410977620059> **Please provide a song name or link!**\n-# Why are you so nab <a:questionmark:1572172749525221396>",
       );
       return true;
     }
 
     try {
-      const cookie = process.env.YOUTUBE_COOKIE || "";
+      let player = lavalink.getPlayer(guild.id);
+      const isNewPlayer = !player;
 
-      // Fallback search to SoundCloud if YouTube is raw query without explicit link
-      const isDirectYt =
-        textInput.includes("youtube.com") || textInput.includes("youtu.be");
+      if (!player) {
+        player = await lavalink.createPlayer({
+          guildId: guild.id,
+          voiceChannelId: voiceChannel.id,
+          textChannelId: channel.id,
+          selfDeaf: true,
+          selfMute: false,
+          volume: 100,
+        });
+      }
 
-      const searchResult = await player.search(textInput, {
-        requestedBy: ctx.author,
-        searchEngine: isDirectYt ? "youtube" : "soundcloud",
-      });
+      // 1. Connect if not connected
+      if (!player.connected) {
+        await player.connect();
 
-      if (!searchResult || !searchResult.tracks.length) {
+        // Give Discord Gateway 500ms on initial join to dispatch VOICE_SERVER_UPDATE to Lavalink
+        if (isNewPlayer || !player.voice?.token) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+      }
+
+      // 2. Execute track search
+      const res = await player.search(
+        { query: textInput },
+        { requesterId: ctx.author.id },
+      );
+
+      if (!res || !res.tracks.length) {
         await reply(
           `<:disslike:1572178509265109124> No tracks found matching: **${textInput}**`,
         );
         return true;
       }
 
-      const { track } = await player.play(voiceChannel, searchResult, {
-        nodeOptions: {
-          metadata: { channel },
-          volume: 80,
-          bufferingTimeout: 15000,
-          leaveOnEmpty: false,
-          leaveOnEnd: false,
-          leaveOnStop: false,
-          disableBiquad: true,
-          disableEqualizer: true,
-          disableResampler: true,
-          disableVolume: false,
-          ytdlOptions: {
-            quality: "highestaudio",
-            highWaterMark: 1 << 25,
-            filter: "audioonly",
-            requestOptions: {
-              headers: {
-                cookie: cookie,
-                "User-Agent":
-                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-              },
-            },
-          },
-        },
-      });
+      if (res.loadType === "playlist") {
+        for (const track of res.tracks) {
+          track.userData = { requesterId: ctx.author.id };
+        }
+        await player.queue.add(res.tracks);
+        if (!player.playing && !player.paused) {
+          await player.play();
+        }
 
-      const isPlaylist = Boolean(searchResult.playlist);
-      await reply(
-        isPlaylist
-          ? `<a:approvedCorrect:1572188241245900890> Enqueued playlist **${searchResult.playlist.title}** (${searchResult.tracks.length} songs)!`
-          : `<a:approvedCorrect:1572188241245900890> Added to queue: **${track.title}** [\`${track.duration}\`]`,
-      );
+        await reply(
+          `<a:approvedCorrect:1572188241245900890> Enqueued playlist **${res.playlist?.title || "Playlist"}** (${res.tracks.length} songs)!`,
+        );
+      } else {
+        const track = res.tracks[0];
+        track.userData = { requesterId: ctx.author.id };
+        await player.queue.add(track);
+
+        if (!player.playing && !player.paused) {
+          await player.play();
+        }
+
+        const duration = formatDuration(track.info.duration);
+        await reply(
+          `<a:approvedCorrect:1572188241245900890> Added to queue: **${track.info.title}** [\`${duration}\`]`,
+        );
+      }
       return true;
     } catch (err) {
-      console.error("[MUSIC PLAY ERROR]:", err.message);
+      console.error("[LAVALINK PLAY ERROR]:", err.message);
       if (deleteReply) await deleteReply();
       await channel
         .send(
-          "<:redcardpenalty:1571939410977620059> Failed to stream audio. Please verify your link or search query.",
+          "<:redcardpenalty:1571939410977620059> Failed to stream track **Try again!**",
         )
         .catch(() => {});
       return true;
     }
   }
 
-  const queue = player.nodes.get(guild.id);
-  const isPlayingOrPaused =
-    queue && (queue.isPlaying() || queue.node.isPaused());
-
-  if (!queue || !isPlayingOrPaused) {
+  const player = lavalink.getPlayer(guild.id);
+  if (
+    !player ||
+    (!player.playing && !player.paused && player.queue.tracks.length === 0)
+  ) {
     await reply(
-      "<:disslike:1572178509265109124> No music is currently playing in this server!",
+      "<:disslike:1572178509265109124> No music is currently playing!",
     );
     return true;
   }
 
-  const currentTrack = queue.currentTrack;
+  const currentTrack = player.queue.current;
 
   // AUTOPLAY
   if (commandName === "autoplay") {
-    const isAutoplayActive = queue.repeatMode === QueueRepeatMode.AUTOPLAY;
-    if (isAutoplayActive) {
-      queue.setRepeatMode(QueueRepeatMode.OFF);
-      await reply("<a:autoplayoff:1577651434550198412> **Autoplay disabled.**");
-    } else {
-      queue.setRepeatMode(QueueRepeatMode.AUTOPLAY);
-      await reply(
-        "<:autoplay:1577643634688393216> **Autoplay enabled!**\n-# **Now sit back and enjoy continuous music <a:djSongParty:1577629083217694850>**",
-      );
-    }
+    const isAutoplay = Boolean(player.get("autoplay"));
+    player.set("autoplay", !isAutoplay);
+
+    await reply(
+      !isAutoplay
+        ? "<:autoplay:1577643634688393216> **Autoplay enabled!**\n-# **Sit back and enjoy music <a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>**"
+        : "<a:autoplayoff:1577651434550198412> **Autoplay disabled**\n-# Thinking yourself a **DJ**?",
+    );
     return true;
   }
 
   // PAUSE
   if (commandName === "pause") {
-    if (queue.node.isPaused()) {
+    if (player.paused) {
       await reply(
-        "<:redcardpenalty:1571939410977620059> Playback is already paused. Use `/resume`.",
+        "<:redcardpenalty:1571939410977620059> Playback is already paused. Use `/resume` nab",
       );
       return true;
     }
-    queue.node.pause();
+    await player.pause();
     await reply("<:pause:1577634471157694554> **Playback paused**");
     return true;
   }
 
   // RESUME
   if (commandName === "resume") {
-    if (!queue.node.isPaused()) {
+    if (!player.paused) {
       await reply(
-        "<:redcardpenalty:1571939410977620059> Music is already playing!",
+        "<:redcardpenalty:1571939410977620059> Music is already playing nab!",
       );
       return true;
     }
-    queue.node.resume();
+    await player.resume();
     await reply("<:resume:1577634468632596551> **Playback resumed**");
     return true;
   }
 
-  // SKIP
+  // SKIP (Guarded against "Can't skip more than the queue size")
   if (commandName === "skip") {
-    if (!isAuthorizedToModify(ctx, currentTrack)) {
+    if (!isAuthorizedToModify(ctx, player)) {
       await reply(
-        `<:stopsignal:1577634486990934116> **Access Denied:** Only the requester (${currentTrack.requestedBy}) or an **Admin** can skip this track!`,
+        `<:stopsignal:1577634486990934116> **NOOB** Only the requester or an **Admin** can skip this track!`,
       );
       return true;
     }
-    const skippedTitle = currentTrack?.title || "Track";
-    queue.node.skip();
-    await reply(
-      `Skipped **${skippedTitle}** <:skip:1577635236383031307><:skip:1577635236383031307>`,
-    );
+
+    const title = currentTrack?.info?.title || "Track";
+
+    try {
+      if (player.queue.tracks.length > 0) {
+        await player.skip();
+      } else if (player.get("autoplay")) {
+        // Queue is empty but autoplay is on: stop current track to trigger queueEnd
+        await player.stop();
+      } else {
+        await player.stop();
+      }
+
+      await reply(
+        `Skipped **${title}** <:skip:1577635236383031307><:skip:1577635236383031307>`,
+      );
+    } catch (skipErr) {
+      console.warn("[SKIP GUARD]:", skipErr.message);
+      await player.stop().catch(() => {});
+      await reply(
+        `Skipped **${title}** <:skip:1577635236383031307><:skip:1577635236383031307>`,
+      );
+    }
     return true;
   }
 
   // STOP
   if (commandName === "stop") {
-    if (!isAuthorizedToModify(ctx, currentTrack)) {
+    if (!isAuthorizedToModify(ctx, player)) {
       await reply(
         "<:redcardpenalty:1571939410977620059> Only **Requester** or **Admin** can stop the entire queue!",
       );
       return true;
     }
-    queue.delete();
+    player.set("autoplay", false);
+    player.destroy();
     await reply(
       "<:stopsignal:1577634486990934116> **Playback stopped and queue cleared!**",
     );
@@ -357,22 +405,24 @@ async function handleMusicCommands(ctx) {
 
   // QUEUE
   if (commandName === "queue") {
-    const tracks = queue.tracks.toArray();
-    const modeBadge =
-      queue.repeatMode === QueueRepeatMode.AUTOPLAY
-        ? " • <:autoplay:1577643634688393216> ON"
-        : "";
+    const tracks = player.queue.tracks;
+    const modeBadge = player.get("autoplay")
+      ? " • <:autoplay:1577643634688393216> ON"
+      : "";
 
     if (!tracks.length) {
       await reply(
-        `<a:musicalnotesSong:1577635851876438056> **Now Playing:** ${currentTrack.title}\n*No upcoming songs in queue${modeBadge}*`,
+        `<a:musicalnotesSong:1577635851876438056> **Now Playing:** ${currentTrack?.info?.title || "None"}\n*No upcoming songs in queue${modeBadge}*`,
       );
       return true;
     }
 
     const queueList = tracks
       .slice(0, 10)
-      .map((t, idx) => `${idx + 1}. **${t.title}** - \`${t.duration}\``)
+      .map(
+        (t, idx) =>
+          `${idx + 1}. **${t.info.title}** - \`${formatDuration(t.info.duration)}\``,
+      )
       .join("\n");
 
     const embed = new EmbedBuilder()
@@ -380,7 +430,7 @@ async function handleMusicCommands(ctx) {
       .setTitle(`Music Queue (${tracks.length + 1} Tracks)${modeBadge}`)
       .setDescription(
         [
-          `**<a:musicalnotesSong:1577635851876438056> Now Playing:** ${currentTrack.title}`,
+          `**<a:musicalnotesSong:1577635851876438056> Now Playing:** ${currentTrack?.info?.title}`,
           ``,
           `### Up Next:`,
           queueList,
@@ -396,62 +446,30 @@ async function handleMusicCommands(ctx) {
 
   // NOW PLAYING
   if (commandName === "nowplaying" || commandName === "np") {
-    const progress = queue.node.createProgressBar({ size: 10 }) || "[LIVE]";
-    const safeThumb = getSafeImageUrl(currentTrack.thumbnail);
+    if (!currentTrack) {
+      await reply(
+        "<:disslike:1572178509265109124> Nothing is currently playing.",
+      );
+      return true;
+    }
+
+    const safeThumb = getSafeImageUrl(currentTrack.info.artworkUrl);
+    const pos = formatDuration(player.position);
+    const dur = formatDuration(currentTrack.info.duration);
 
     const embed = new EmbedBuilder()
       .setColor(0x00f3ff)
       .setTitle("<a:musicalnotesSong:1577635851876438056> Now Playing")
       .setDescription(
         [
-          `### ${currentTrack.title}`,
-          `> ${progress}`,
+          `### [${currentTrack.info.title}](${currentTrack.info.uri})`,
+          `> \`[${pos} / ${dur}]\``,
           ``,
-          `-# <:autoplay:1577643634688393216> **Autoplay:** ${queue.repeatMode === QueueRepeatMode.AUTOPLAY ? "ON" : "OFF"}`,
+          `-# <:autoplay:1577643634688393216> **Autoplay:** ${player.get("autoplay") ? "ON" : "OFF"}`,
         ].join("\n"),
       );
 
     if (safeThumb) embed.setThumbnail(safeThumb);
-
-    await reply({ embeds: [embed] });
-    return true;
-  }
-
-  // LYRICS
-  if (commandName === "lyrics") {
-    const targetTitle = textInput || currentTrack?.title;
-    const targetArtist = currentTrack?.author || "Unknown Artist";
-
-    if (!targetTitle) {
-      await reply(
-        "<a:warningAlert:1571926598804971740> No track is currently playing. Provide a title like `/lyrics song:<title>`.",
-      );
-      return true;
-    }
-
-    const safeThumb = getSafeImageUrl(currentTrack?.thumbnail);
-
-    const embed = new EmbedBuilder()
-      .setColor(0xffd700)
-      .setTitle(`Lyrics • ${targetTitle}`)
-      .setAuthor({ name: targetArtist })
-      .setDescription(
-        [
-          `### 🎵 Track Summary`,
-          `> **Artist:** ${targetArtist}`,
-          `> **Title:** ${targetTitle}`,
-          ``,
-          `### 📖 Song Overview`,
-          `This track features reflective themes and melodic arrangements by ${targetArtist}.`,
-          ``,
-          `─────────────────────────────`,
-          `Full licensed lyrics are viewable directly on search engines:`,
-          `👉 [Search on Google](https://www.google.com/search?q=${encodeURIComponent(`${targetTitle} ${targetArtist} lyrics`)})`,
-        ].join("\n"),
-      );
-
-    if (safeThumb) embed.setThumbnail(safeThumb);
-
     await reply({ embeds: [embed] });
     return true;
   }
@@ -461,18 +479,18 @@ async function handleMusicCommands(ctx) {
     const vol = numberInput;
     if (vol === null || isNaN(vol) || vol < 0 || vol > 100) {
       await reply(
-        `<:volume:1577640042539651202> Current volume is **${queue.node.volume}%**. Use \`/volume count:<0-100>\` to adjust.`,
+        `<:volume:1577640042539651202> Current volume is **${player.volume}%**. Use \`/volume count:<0-100>\` to adjust.`,
       );
       return true;
     }
-    queue.node.setVolume(vol);
+    await player.setVolume(vol);
     await reply(`<:volume:1577640042539651202> Volume adjusted to **${vol}%**`);
     return true;
   }
 
   // SHUFFLE
   if (commandName === "shuffle") {
-    queue.tracks.shuffle();
+    player.queue.shuffle();
     await reply(
       "<:shuffle:1577641108689788928> **The queue has been shuffled!**",
     );
@@ -483,6 +501,7 @@ async function handleMusicCommands(ctx) {
 }
 
 module.exports = {
-  initMusicPlayer,
+  initLavalink,
   handleMusicCommands,
+  getLavalink: () => lavalink,
 };

@@ -44,7 +44,11 @@ const {
 const { handleSocialCommands } = require("./modules/social");
 const { handleUtilityCommands } = require("./modules/utility");
 const { handleIdentityCommands } = require("./modules/identity");
-const { initMusicPlayer, handleMusicCommands } = require("./modules/music");
+const {
+  initLavalink,
+  handleMusicCommands,
+  getLavalink,
+} = require("./modules/music");
 
 process.on("unhandledRejection", (reason) =>
   console.error(
@@ -101,7 +105,7 @@ app.listen(PORT, () => {
 async function executeCommand(ctx) {
   await getOrCreateDiscordUser(ctx.author, ctx.member);
 
-  // 1. Music Commands
+  // 1. Music (Lavalink)
   const musicHandled = await handleMusicCommands(ctx);
   if (musicHandled) return;
 
@@ -126,14 +130,21 @@ client.once(Events.ClientReady, async () => {
   client.user.setActivity("ATX Discord Server ⚔️ 24/7", { type: 3 });
 
   await loadAppEmojis(client);
-  await initMusicPlayer(client);
+  initLavalink(client);
   registerNitroMimic(client);
+});
+
+// Forward gateway voice updates to Lavalink
+client.on("raw", (data) => {
+  const manager = getLavalink();
+  if (manager) {
+    manager.sendRawData(data);
+  }
 });
 
 // Slash Command Handler
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
-  // Let nitro-mimic.js handle /nitro entirely
   if (interaction.commandName === "nitro") return;
 
   const isPrivate =
@@ -198,9 +209,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             const body =
               typeof payload === "string" ? { content: payload } : payload;
             return await interaction.followUp(body);
-          } catch (followErr) {
-            // Suppress secondary follow-up logging
-          }
+          } catch (followErr) {}
         }
       },
       deleteOriginal: null,
