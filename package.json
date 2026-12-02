@@ -27,6 +27,8 @@
     "genius-lyrics": "^4.4.7",
     "mongoose": "^9.12.1",
     "openai": "^7.57.0",
-    "sodium-native": "^5.2.2"
+    "opusscript": "^0.0.8",
+    "sodium-native": "^5.2.2",
+    "tweetnacl": "^1.0.3"
   }
 }

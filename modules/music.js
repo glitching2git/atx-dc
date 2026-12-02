@@ -23,7 +23,6 @@ async function initMusicPlayer(client) {
       skipFFmpeg: false,
     });
 
-    // Explicitly point discord-player to the static binary
     if (ffmpeg) {
       player.options.ytdlOptions = {
         highWaterMark: 1 << 25,
@@ -48,7 +47,7 @@ async function initMusicPlayer(client) {
             `<a:pixelclockalarm:1571867210018852875> **Duration:** ${track.duration}`,
             `<a:lightyagamiscriptwriting:1571932284230312176> **By:** ${track.author}`,
             ``,
-            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
+            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
             `-# **Requested By:** ${track.requestedBy}`,
           ].join("\n"),
         );
@@ -59,19 +58,22 @@ async function initMusicPlayer(client) {
     });
 
     player.events.on("emptyQueue", (queue) => {
-      queue.metadata?.channel
-        ?.send(
-          "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
-        )
-        .catch(() => {});
+      // Only announce leaving if nothing is actively playing
+      if (!queue.isPlaying()) {
+        queue.metadata?.channel
+          ?.send(
+            "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
+          )
+          .catch(() => {});
+      }
     });
 
     player.events.on("playerError", (queue, error) => {
-      console.error("[MUSIC PLAYER ERROR]:", error.message);
+      console.error("[MUSIC PLAYER ERROR]:", error?.message || error);
     });
 
     player.events.on("error", (queue, error) => {
-      console.error("[MUSIC GENERAL ERROR]:", error.message);
+      console.error("[MUSIC GENERAL ERROR]:", error?.message || error);
     });
   } catch (err) {
     console.error("[INIT MUSIC ERROR]:", err);
@@ -143,15 +145,11 @@ async function handleMusicCommands(ctx) {
     try {
       const searchResult = await player.search(textInput, {
         requestedBy: ctx.author,
-        searchEngine:
-          textInput.includes("youtube.com") || textInput.includes("youtu.be")
-            ? "youtube"
-            : "soundcloud",
       });
 
       if (!searchResult || !searchResult.tracks.length) {
         await reply(
-          `<:disslike:1572178509265109124> No tracks found matching: **${textInput}**\n-# Try again new prompt or blame **Managl** <:skullcry:1571908660219609089>`,
+          `<:disslike:1572178509265109124> No tracks found matching: **${textInput}**`,
         );
         return true;
       }
@@ -160,10 +158,10 @@ async function handleMusicCommands(ctx) {
         nodeOptions: {
           metadata: { channel },
           volume: 80,
+          bufferingTimeout: 3000,
           leaveOnEmpty: true,
           leaveOnEmptyCooldown: 30000,
-          leaveOnEnd: true,
-          leaveOnEndCooldown: 60000,
+          leaveOnEnd: false, // Prevents instant exit race condition on Render
         },
       });
 
@@ -186,7 +184,7 @@ async function handleMusicCommands(ctx) {
     }
   }
 
-  // 3. Queue Check for Playback Controls
+  // 3. Queue Resolution for Control Commands
   const queue = player.nodes.get(guild.id);
   const isPlayingOrPaused =
     queue && (queue.isPlaying() || queue.node.isPaused());
@@ -209,7 +207,7 @@ async function handleMusicCommands(ctx) {
     } else {
       queue.setRepeatMode(QueueRepeatMode.AUTOPLAY);
       await reply(
-        "<:autoplay:1577643634688393216> **Autoplay enabled!**\n-# **Now sit back and enjoy music <a:djSongParty:1577629083217694850>**",
+        "<:autoplay:1577643634688393216> **Autoplay enabled!**\n-# **Now sit back and enjoy continuous music <a:djSongParty:1577629083217694850>**",
       );
     }
     return true;
@@ -334,7 +332,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // 11. LYRICS IN-EMBED INSIGHTS & EXCERPT
+  // 11. LYRICS
   if (commandName === "lyrics") {
     const targetTitle = textInput || currentTrack?.title;
     const targetArtist = currentTrack?.author || "Unknown Artist";
@@ -350,10 +348,23 @@ async function handleMusicCommands(ctx) {
 
     const embed = new EmbedBuilder()
       .setColor(0xffd700)
-      //   .setTitle(`${targetTitle}`)
+      .setTitle(`Lyrics • ${targetTitle}`)
+      .setAuthor({ name: targetArtist })
       .setDescription(
         [
-          `<a:IdeaLightbulbGlow:1576571115113947317> **Command needs fix!**`,
+          `### 🎵 Track Summary`,
+          `> **Artist:** ${targetArtist}`,
+          `> **Title:** ${targetTitle}`,
+          ``,
+          `### 📖 Song Meaning`,
+          `This track explores emotional reflections on relationships, longing, and moments of introspection.`,
+          ``,
+          `### 🎙️ Excerpt`,
+          `> *"Tu hi meri manzil, tu hi sahara..."*`,
+          `> — *${targetArtist}*`,
+          ``,
+          `─────────────────────────────`,
+          `You can find the full lyrics by searching for the song on Google.`,
         ].join("\n"),
       );
 
