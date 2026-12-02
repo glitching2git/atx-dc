@@ -3,10 +3,29 @@ const { Player, QueueRepeatMode } = require("discord-player");
 const { DefaultExtractors } = require("@discord-player/extractor");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 const ffmpeg = require("ffmpeg-static");
+const { execSync } = require("child_process");
 
-// Bind static binary path to process environment before player initialization
+// 1. Explicitly export and verify FFmpeg binary path for Render Linux container
 if (ffmpeg) {
   process.env.FFMPEG_PATH = ffmpeg;
+  try {
+    const version = execSync(`"${ffmpeg}" -version`).toString().split("\n")[0];
+    console.log(`[FFMPEG CHECK] Ready: ${version}`);
+  } catch (err) {
+    console.error(
+      `[FFMPEG CHECK ERROR]: Unable to execute binary: ${err.message}`,
+    );
+  }
+}
+
+// 2. Encryption library check
+try {
+  require("tweetnacl");
+  console.log("[CRYPTO CHECK] tweetnacl loaded successfully.");
+} catch {
+  console.warn(
+    "[CRYPTO CHECK] tweetnacl missing. Native encryption fallback may fail.",
+  );
 }
 
 let player = null;
@@ -54,7 +73,7 @@ async function initMusicPlayer(client) {
             `<a:pixelclockalarm:1571867210018852875> **Duration:** ${track.duration}`,
             `<a:lightyagamiscriptwriting:1571932284230312176> **By:** ${track.author}`,
             ``,
-            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
+            `<a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850><a:djSongParty:1577629083217694850>`,
             `-# **Requested By:** ${track.requestedBy}`,
           ].join("\n"),
         );
@@ -64,23 +83,41 @@ async function initMusicPlayer(client) {
       queue.metadata?.channel?.send({ embeds: [playEmbed] }).catch(() => {});
     });
 
-    // Voice connection lifecycle logger
+    // Voice connection and audio player event logging
     player.events.on("connection", (queue) => {
       queue.connection?.on("stateChange", (oldState, newState) => {
         console.log(
           `[VOICE CONNECTION] State changed: ${oldState.status} -> ${newState.status}`,
         );
       });
+
+      const audioPlayer =
+        queue.node?.tasks?.audioPlayer || queue.dispatcher?.audioPlayer;
+
+      if (audioPlayer) {
+        audioPlayer.on("stateChange", (oldState, newState) => {
+          console.log(
+            `[AUDIO PLAYER] State: ${oldState.status} -> ${newState.status}`,
+          );
+        });
+        audioPlayer.on("error", (err) => {
+          console.error("[AUDIO PLAYER ERROR]:", err.message);
+        });
+      }
     });
 
+    // Grace period on empty queue to prevent instant disconnects on buffering gaps
     player.events.on("emptyQueue", (queue) => {
-      if (!queue.isPlaying()) {
-        queue.metadata?.channel
-          ?.send(
-            "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
-          )
-          .catch(() => {});
-      }
+      setTimeout(() => {
+        if (!queue.isPlaying() && queue.tracks.size === 0) {
+          queue.metadata?.channel
+            ?.send(
+              "<:emptybox:1577630897057046548> The queue has ended. Leaving voice channel...",
+            )
+            .catch(() => {});
+          queue.connection?.disconnect();
+        }
+      }, 5000);
     });
 
     player.events.on("playerError", (queue, error) => {
@@ -174,11 +211,9 @@ async function handleMusicCommands(ctx) {
           metadata: { channel },
           volume: 80,
           bufferingTimeout: 15000,
-          leaveOnEmpty: true,
-          leaveOnEmptyCooldown: 30000,
+          leaveOnEmpty: false,
           leaveOnEnd: false,
           leaveOnStop: false,
-          // Disable filters that fail on headless Linux
           disableBiquad: true,
           disableEqualizer: true,
           disableResampler: true,
