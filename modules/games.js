@@ -18,6 +18,7 @@ const {
 const activeGames = new Map();
 const activeLobbies = new Map();
 const GAME_TIMEOUT_MS = 2 * 60 * 1000;
+const LYRIC_TIMEOUT_MS = 60 * 1000; // Synchronized to 60 Seconds
 
 function buildRestartRow(gameType, extraParam = "") {
   return new ActionRowBuilder().addComponents(
@@ -119,7 +120,7 @@ async function startLyricCipher(channel, category = "all", requestUser = null) {
   }
 
   const puzzle = await fetchDynamicLyricPuzzle(category);
-  const roundEndTime = Math.floor((Date.now() + 60000) / 1000);
+  const roundEndTime = Math.floor((Date.now() + LYRIC_TIMEOUT_MS) / 1000);
 
   const embed = new EmbedBuilder()
     .setColor(0x00f3ff)
@@ -142,6 +143,7 @@ async function startLyricCipher(channel, category = "all", requestUser = null) {
 
   const activeMsg = await channel.send({ embeds: [embed] });
 
+  // Synced precisely to LYRIC_TIMEOUT_MS (60,000ms)
   const timer = setTimeout(async () => {
     if (activeGames.has(channel.id)) {
       activeGames.delete(channel.id);
@@ -171,7 +173,7 @@ async function startLyricCipher(channel, category = "all", requestUser = null) {
         puzzle.category.toLowerCase(),
       );
     }
-  }, 45000);
+  }, LYRIC_TIMEOUT_MS);
 
   activeGames.set(channel.id, {
     type: "lyriccipher",
