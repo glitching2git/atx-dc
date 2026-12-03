@@ -207,10 +207,23 @@ async function handleMusicCommands(ctx) {
   ];
   if (!musicCommands.includes(commandName)) return false;
 
-  const voiceChannel = member?.voice?.channel;
-  if (!voiceChannel) {
+  // 1. Verify User is in a Voice Channel
+  const userVoiceChannel = member?.voice?.channel;
+  if (!userVoiceChannel) {
     await reply(
       "<:redcardpenalty:1571939410977620059> **You must join a voice channel first to use music commands!**",
+    );
+    return true;
+  }
+
+  // 2. Prevent Cross-Channel Hijacking
+  const botVoiceChannelId =
+    guild.members.me?.voice?.channelId ||
+    lavalink?.getPlayer(guild.id)?.voiceChannelId;
+
+  if (botVoiceChannelId && userVoiceChannel.id !== botVoiceChannelId) {
+    await reply(
+      `<:stopsignal:1577634486990934116> **You must be in <#${botVoiceChannelId}> to use music commands!**\n-# The bot is already playing for people in that channel.`,
     );
     return true;
   }
@@ -231,7 +244,7 @@ async function handleMusicCommands(ctx) {
       if (!player) {
         player = await lavalink.createPlayer({
           guildId: guild.id,
-          voiceChannelId: voiceChannel.id,
+          voiceChannelId: userVoiceChannel.id,
           textChannelId: channel.id,
           selfDeaf: true,
           selfMute: false,
@@ -239,17 +252,15 @@ async function handleMusicCommands(ctx) {
         });
       }
 
-      // 1. Connect if not connected
+      // Connect if not connected
       if (!player.connected) {
         await player.connect();
 
-        // Give Discord Gateway 500ms on initial join to dispatch VOICE_SERVER_UPDATE to Lavalink
         if (isNewPlayer || !player.voice?.token) {
           await new Promise((resolve) => setTimeout(resolve, 600));
         }
       }
 
-      // 2. Execute track search
       const res = await player.search(
         { query: textInput },
         { requesterId: ctx.author.id },
@@ -353,7 +364,7 @@ async function handleMusicCommands(ctx) {
     return true;
   }
 
-  // SKIP (Guarded against "Can't skip more than the queue size")
+  // SKIP
   if (commandName === "skip") {
     if (!isAuthorizedToModify(ctx, player)) {
       await reply(
@@ -368,7 +379,6 @@ async function handleMusicCommands(ctx) {
       if (player.queue.tracks.length > 0) {
         await player.skip();
       } else if (player.get("autoplay")) {
-        // Queue is empty but autoplay is on: stop current track to trigger queueEnd
         await player.stop();
       } else {
         await player.stop();
