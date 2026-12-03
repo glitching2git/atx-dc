@@ -33,13 +33,12 @@ const {
   activeLobbies,
   buildRestartRow,
   attachRestartCollector,
-  buildAnagramEmbed,
-  launchNextRound,
   handleGameCommands,
 } = require("./modules/games");
 const {
   evaluateMathGuess,
   isValidDictionaryWord,
+  evaluateLyricGuess,
 } = require("./modules/gameEngines");
 const { handleSocialCommands } = require("./modules/social");
 const { handleUtilityCommands } = require("./modules/utility");
@@ -83,7 +82,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.get("/", (req, res) => {
   res.render("docs", {
     botName: "ARIX",
-    version: "2.4.0",
+    version: "2.5.0",
     serverCount: client?.guilds?.cache?.size || 1,
     latency: client?.ws?.ping || 24,
   });
@@ -171,12 +170,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     interaction.options.getString("prompt") ||
     interaction.options.getString("topic") ||
     interaction.options.getString("text") ||
-    interaction.options.getString("claim") ||
-    interaction.options.getString("statement") ||
-    reminderOption ||
-    interaction.options.getString("message") ||
-    interaction.options.getString("date") ||
-    interaction.options.getString("reason");
+    interaction.options.getString("category") ||
+    reminderOption;
 
   const numberInput =
     interaction.options.getInteger("count") ||
@@ -237,6 +232,7 @@ client.on(Events.MessageCreate, async (message) => {
     const game = activeGames.get(message.channel.id);
     const text = message.content.trim();
 
+    // 1. Stopgame handling
     if (lower === "!stopgame" || lower === "/stopgame") {
       const hostId = game.startedBy || game.playerList?.[0];
       const isAdmin =
@@ -247,7 +243,7 @@ client.on(Events.MessageCreate, async (message) => {
 
       if (hostId && hostId !== message.author.id && !isAdmin) {
         return message.reply(
-          `### <:redcardpenalty:1571939410977620059> Access Denied\n> Only the game host (<@${hostId}>) or a Server Admin can stop this round!`,
+          `### <:redcardpenalty:1571939410977620059> Access Denied\n> Only the host (<@${hostId}>) or Admin can stop this round!`,
         );
       }
 
@@ -255,17 +251,76 @@ client.on(Events.MessageCreate, async (message) => {
       if (game.activeMsg) game.activeMsg.delete().catch(() => {});
       activeGames.delete(message.channel.id);
 
-      const reveal = game.solution
-        ? `${game.solution} = ${game.target}`
-        : game.answer ||
-          game.secret ||
-          (game.target ? `Target: ${game.target}` : "N/A");
+      const reveal =
+        game.puzzle?.song ||
+        game.solution ||
+        game.answer ||
+        game.secret ||
+        (game.target ? `Target: ${game.target}` : "N/A");
 
       return message.reply(
-        `### <:idcDonotCare:1571805403786772500> Mini-game halted by ${message.author}\n-# The solution was **\`${reveal}\`**`,
+        `### <:idcDonotCare:1571805403786772500> Mini-game halted by ${message.author}\n-# The answer was **\`${reveal}\`**`,
       );
     }
 
+    // 2. LYRIC CIPHER EVALUATION
+    if (game.type === "lyriccipher") {
+      const match = evaluateLyricGuess(text, game.puzzle);
+      if (match) {
+        if (game.isSolving) return;
+        game.isSolving = true;
+        clearTimeout(game.timer);
+        activeGames.delete(message.channel.id);
+
+        await message.react("<a:approvedCorrect:1572188241245900890>");
+
+        const updatedUser = await DiscordUser.findOneAndUpdate(
+          { discordId: message.author.id },
+          { $inc: { botBalance: match.ep, "gameStats.totalGamesPlayed": 1 } },
+          { returnDocument: "after" },
+        );
+
+        await UserProfile.findOneAndUpdate(
+          { userId: message.author.id },
+          { $inc: { botBalance: match.ep } },
+        ).catch(() => {});
+
+        await logActivity({
+          author: message.author,
+          channel: message.channel,
+          guild: message.guild,
+          activityType: "MINI_GAME_WIN",
+          details: {
+            gameType: "lyriccipher",
+            matchType: match.type,
+            reward: match.ep,
+          },
+        });
+
+        const winMsg = await message.reply({
+          content: [
+            `### <a:djSongParty:1577629083217694850> Cipher Cracked, ${message.author}!`,
+            `> Identified **${match.type}**: **\`${match.label}\`**`,
+            `<a:moneybagcoin:1571920822694715492> **+${match.ep} EP** credited! • New Balance: **${(updatedUser?.botBalance || 0).toLocaleString()} EP** ${EMOJIS.bid}`,
+            ``,
+            `🎵 **Track:** \`${game.puzzle.song}\` • **Artist:** \`${game.puzzle.artist}\` • **Album:** \`${game.puzzle.album}\``,
+          ].join("\n"),
+          components: [
+            buildRestartRow("lyriccipher", game.puzzle.category.toLowerCase()),
+          ],
+        });
+
+        return attachRestartCollector(
+          winMsg,
+          message.channel,
+          "lyriccipher",
+          client,
+          game.puzzle.category.toLowerCase(),
+        );
+      }
+    }
+
+    // 3. Guess Number Evaluation
     if (game.type === "guessnumber") {
       const guess = parseInt(text, 10);
       if (!isNaN(guess) && guess >= 1 && guess <= 100) {
@@ -305,6 +360,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
+    // 4. Math Rush Evaluation
     if (game.type === "mathrush") {
       if (evaluateMathGuess(text, game.numbers, game.target)) {
         if (game.isSolving) return;
@@ -336,6 +392,7 @@ client.on(Events.MessageCreate, async (message) => {
       }
     }
 
+    // 5. Anagram Evaluation
     if (game.type === "anagram") {
       const cleanWord = text.toUpperCase().replace(/[^A-Z]/g, "");
       if (cleanWord.length >= game.minLen && !game.solvedWords.has(cleanWord)) {
@@ -370,10 +427,7 @@ client.on(Events.MessageCreate, async (message) => {
           game.scores.set(message.author.id, currentTotal);
 
           await message.react("<:like:1572178511446151259>" || "✨");
-
-          if (game.activeMsg) {
-            await game.activeMsg.delete().catch(() => {});
-          }
+          if (game.activeMsg) await game.activeMsg.delete().catch(() => {});
 
           const acknowledgment = `<a:approvedCorrect:1572188241245900890> **${message.author.username}** claimed **${cleanWord}** (+${reward} EP)!`;
           const newEmbed = buildAnagramEmbed(
@@ -382,14 +436,14 @@ client.on(Events.MessageCreate, async (message) => {
             acknowledgment,
             Array.from(game.solvedWords),
           );
-
           const newMsg = await message.channel.send({ embeds: [newEmbed] });
           game.activeMsg = newMsg;
         }
       }
     }
 
-    if (["unscramble", "fasttype", "quiz", "emojigame"].includes(game.type)) {
+    // 6. Arena Continuous Games
+    if (["unscramble", "fasttype", "quiz"].includes(game.type)) {
       const cleanGuess = lower
         .replace(/[^a-z0-9\s]/g, "")
         .replace(/\s+/g, " ")
@@ -400,19 +454,10 @@ client.on(Events.MessageCreate, async (message) => {
         .replace(/\s+/g, " ")
         .trim();
 
-      const isMatch =
-        cleanGuess === cleanTarget ||
-        cleanGuess === cleanTarget.replace(/^the\s+/, "") ||
-        `the ${cleanGuess}` === cleanTarget;
-
-      if (isMatch) {
+      if (cleanGuess === cleanTarget || `the ${cleanGuess}` === cleanTarget) {
         if (game.isSolving) return;
         game.isSolving = true;
-
         clearTimeout(game.timer);
-        const currentRound = game.round;
-        const gameType = game.type;
-        const displayAnswer = game.answer;
 
         const updatedUser = await DiscordUser.findOneAndUpdate(
           { discordId: message.author.id },
@@ -425,38 +470,9 @@ client.on(Events.MessageCreate, async (message) => {
           { $inc: { botBalance: 50 } },
         ).catch(() => {});
 
-        await logActivity({
-          author: message.author,
-          channel: message.channel,
-          guild: message.guild,
-          activityType: "MINI_GAME_WIN",
-          details: {
-            gameType,
-            answer: displayAnswer,
-            round: currentRound,
-            reward: 50,
-          },
-        });
-
         await message.reply(
-          [
-            `<a:sparklesstars:1571929733770383521> **${message.author}** got it right! <a:approvedCorrect:1572188241245900890>`,
-            `<a:moneybagcoin:1571920822694715492> **+50 Bot EP** credited! • New Balance: **${(updatedUser?.botBalance || 0).toLocaleString()} EP** ${EMOJIS.bid}`,
-            ``,
-            `-# <a:lightningAuraBolt:1572172753602224168> Launching round ${currentRound + 1} in 3 seconds...`,
-          ].join("\n"),
+          `### <a:sparklesstars:1571929733770383521> Correct, ${message.author}!\n-# **+50 EP** credited! • New Bal: **${(updatedUser?.botBalance || 0).toLocaleString()} EP**`,
         );
-
-        setTimeout(() => {
-          if (activeGames.has(message.channel.id)) {
-            launchNextRound(
-              message.channel,
-              gameType,
-              currentRound + 1,
-              client,
-            );
-          }
-        }, 3000);
         return;
       }
     }
@@ -494,7 +510,6 @@ client.on(Events.MessageCreate, async (message) => {
     }
 
     await message.channel.sendTyping().catch(() => {});
-
     try {
       const response = await generateRefinedAiResponse(message, cleanPrompt);
       if (response) {
@@ -513,14 +528,6 @@ client.on(Events.MessageCreate, async (message) => {
     const args = content.slice(1).trim().split(/\s+/);
     const commandName = args.shift().toLowerCase();
     const targetUser = message.mentions.users.first() || null;
-
-    if (commandName === "report") {
-      const warning = await message.reply(
-        "🔒 **For total privacy & anonymity**, prefix `!report` is disabled in public channels.\nPlease use the slash command: **/report** (visible only to you).\n### DELETE YOUR MESSAGE ASAP <:redcardpenalty:1571939410977620059>",
-      );
-      setTimeout(() => warning.delete().catch(() => {}), 6000);
-      return;
-    }
 
     await executeCommand({
       commandName,

@@ -9,23 +9,34 @@ const {
 } = require("discord.js");
 const { callAiWithFallback } = require("../services/ai");
 const { EMOJIS } = require("../config/emojis");
-const { DiscordUser } = require("../services/database");
-const { generateMathRush, getRandomAnagramSet } = require("./gameEngines");
+const {
+  generateMathRush,
+  getRandomAnagramSet,
+  fetchDynamicLyricPuzzle,
+} = require("./gameEngines");
 
 const activeGames = new Map();
 const activeLobbies = new Map();
 const GAME_TIMEOUT_MS = 2 * 60 * 1000;
 
-function buildRestartRow(gameType) {
+function buildRestartRow(gameType, extraParam = "") {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`game_restart_${gameType}`)
+      .setCustomId(
+        `game_restart_${gameType}${extraParam ? `_${extraParam}` : ""}`,
+      )
       .setLabel("Play Again 🔄")
       .setStyle(ButtonStyle.Success),
   );
 }
 
-function attachRestartCollector(resultMsg, channel, gameType, client) {
+function attachRestartCollector(
+  resultMsg,
+  channel,
+  gameType,
+  client,
+  extraParam = "",
+) {
   if (!resultMsg) return;
   const collector = resultMsg.createMessageComponentCollector({
     componentType: ComponentType.Button,
@@ -33,7 +44,7 @@ function attachRestartCollector(resultMsg, channel, gameType, client) {
   });
 
   collector.on("collect", async (interaction) => {
-    if (interaction.customId === `game_restart_${gameType}`) {
+    if (interaction.customId.startsWith(`game_restart_${gameType}`)) {
       if (activeGames.has(channel.id) || activeLobbies.has(channel.id)) {
         return interaction.reply({
           content:
@@ -44,6 +55,10 @@ function attachRestartCollector(resultMsg, channel, gameType, client) {
 
       await interaction.update({ components: [] }).catch(() => {});
       collector.stop("restarted");
+
+      if (gameType === "lyriccipher") {
+        return startLyricCipher(channel, extraParam, interaction.user);
+      }
 
       await channel.send(
         `<:announcement:1571850123615404162> **${interaction.user.username}** restarted **${gameType.toUpperCase()}**!`,
@@ -96,6 +111,78 @@ function buildAnagramEmbed(
     .setDescription(lines.filter(Boolean).join("\n"));
 }
 
+async function startLyricCipher(channel, category = "all", requestUser = null) {
+  if (activeGames.has(channel.id)) {
+    return channel.send(
+      "<:redcardpenalty:1571939410977620059> A game is already active in this channel!",
+    );
+  }
+
+  const puzzle = await fetchDynamicLyricPuzzle(category);
+  const roundEndTime = Math.floor((Date.now() + 60000) / 1000);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x00f3ff)
+    .setTitle("⚡ LYRIC CIPHER 🎶")
+    .setDescription(
+      [
+        `**[\` ${puzzle.category} \`]**`,
+        ``,
+        `> ${puzzle.snippet.join("\n> ")}`,
+        ``,
+        `**Guess any of the following to claim EP:**`,
+        ``,
+        `<a:trophyWinner:1571920809709277235> **Song:** \` +100 EP \``,
+        `<a:djSongParty:1577629083217694850> **Artist:** \` +75 EP \``,
+        `<:autoplay:1577643634688393216> **Album / Movie:** \` +50 EP \``,
+        ``,
+        `-# <a:timer10sec:1571867206512287814> Time: <t:${roundEndTime}:R> | **Type answer in chat!**`,
+      ].join("\n"),
+    );
+
+  const activeMsg = await channel.send({ embeds: [embed] });
+
+  const timer = setTimeout(async () => {
+    if (activeGames.has(channel.id)) {
+      activeGames.delete(channel.id);
+      const timeoutEmbed = new EmbedBuilder()
+        .setColor(0xff0055)
+        .setDescription(
+          [
+            `**Nobody guessed the lyric cipher in time**`,
+            ``,
+            `<a:musicalnotesSong:1577635851876438056> **Song Title:** ${puzzle.song}`,
+            `<a:djSongParty:1577629083217694850> **Artist / Singer:** ${puzzle.artist}`,
+            `<:autoplay:1577643634688393216> **Album / Movie:** ${puzzle.album}`,
+          ].join("\n"),
+        );
+
+      const endMsg = await channel.send({
+        embeds: [timeoutEmbed],
+        components: [
+          buildRestartRow("lyriccipher", puzzle.category.toLowerCase()),
+        ],
+      });
+      attachRestartCollector(
+        endMsg,
+        channel,
+        "lyriccipher",
+        null,
+        puzzle.category.toLowerCase(),
+      );
+    }
+  }, 45000);
+
+  activeGames.set(channel.id, {
+    type: "lyriccipher",
+    puzzle,
+    timer,
+    activeMsg,
+    startedBy: requestUser?.id,
+    isSolving: false,
+  });
+}
+
 async function startMultiplayerLobby(ctx, gameType, client) {
   const { channel, reply, author } = ctx;
 
@@ -145,7 +232,6 @@ async function startMultiplayerLobby(ctx, gameType, client) {
   );
 
   let secondsLeft = 40;
-
   const lobbyMsg = await reply({
     embeds: [getLobbyEmbed(secondsLeft)],
     components: [lobbyButtons],
@@ -218,9 +304,7 @@ async function startMultiplayerLobby(ctx, gameType, client) {
     }
 
     if (interaction.customId === "lobby_start_now") {
-      if (!players.has(interaction.user.id)) {
-        players.add(interaction.user.id);
-      }
+      if (!players.has(interaction.user.id)) players.add(interaction.user.id);
       await interaction.reply({
         content: "<a:lightningAuraBolt:1572172753602224168> Starting match...",
         ephemeral: true,
@@ -274,7 +358,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         });
         attachRestartCollector(timeoutMsg, channel, "mathrush", client);
       }
-    }, 150000); // 150 SECONDS
+    }, 150000);
 
     activeGames.set(channel.id, {
       type: "mathrush",
@@ -302,9 +386,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
     const timer = setTimeout(async () => {
       if (activeGames.has(channel.id)) {
         const game = activeGames.get(channel.id);
-        if (game.activeMsg) {
-          game.activeMsg.delete().catch(() => {});
-        }
+        if (game.activeMsg) game.activeMsg.delete().catch(() => {});
         activeGames.delete(channel.id);
 
         const scoreLines = Array.from(scores.entries())
@@ -328,7 +410,7 @@ async function launchGameInstance(channel, gameType, playerList, client) {
         });
         attachRestartCollector(endMsg, channel, "anagram", client);
       }
-    }, 120000); // 120 SECONDS
+    }, 120000);
 
     activeGames.set(channel.id, {
       type: "anagram",
@@ -343,7 +425,6 @@ async function launchGameInstance(channel, gameType, playerList, client) {
     });
   }
 
-  // 3. GUESS THE NUMBER (1-100) — Normal Free-Guess Mode
   if (gameType === "guessnumber") {
     const secret = Math.floor(Math.random() * 100) + 1;
     let attempts = 0;
@@ -387,9 +468,6 @@ async function launchGameInstance(channel, gameType, playerList, client) {
   }
 }
 
-// ------------------------------------------
-// ORIGINAL CONTINUOUS SINGLE-PLAYER GENERATOR
-// ------------------------------------------
 async function fetchRandomWord(round = 1) {
   let length;
   let diffPool;
@@ -647,9 +725,7 @@ Strict Rules:
         answer: puzzle.answer,
         embed: new EmbedBuilder()
           .setColor(0xffd700)
-          .setTitle(
-            `🧩 Guess the **${puzzle.category}**\n-# <a:alertWarning:1571926677934575816> **Emoji game is broken, we're fixing it** <a:alertWarning:1571926677934575816>`,
-          )
+          .setTitle(`🧩 Guess the **${puzzle.category}**`)
           .setDescription(
             [
               ``,
@@ -668,12 +744,10 @@ Strict Rules:
 
     if (type === "fasttype") {
       let phrase = null;
-
       try {
         const res = await fetch("https://dummyjson.com/quotes/random", {
           signal: AbortSignal.timeout(4000),
         });
-
         if (res.ok) {
           const data = await res.json();
           if (data && data.quote) {
@@ -682,10 +756,7 @@ Strict Rules:
               .replace(/[^a-z0-9\s]/g, "")
               .replace(/\s+/g, " ")
               .trim();
-
-            if (cleaned.split(" ").length >= 3) {
-              phrase = cleaned;
-            }
+            if (cleaned.split(" ").length >= 3) phrase = cleaned;
           }
         }
       } catch (err) {
@@ -746,13 +817,13 @@ Strict Rules:
           .replace(/&ntilde;/g, "ñ");
 
       let quizData = null;
-
       try {
         const res = await fetch(
           `https://opentdb.com/api.php?amount=1&difficulty=${difficulty}&type=multiple`,
-          { signal: AbortSignal.timeout(4500) },
+          {
+            signal: AbortSignal.timeout(4500),
+          },
         );
-
         if (res.ok) {
           const data = await res.json();
           if (
@@ -879,8 +950,27 @@ async function launchNextRound(channel, type, round = 1, client) {
 }
 
 async function handleGameCommands(ctx) {
-  const { commandName, channel, reply, client, author, member } = ctx;
+  const { commandName, channel, reply, client, author, member, textInput } =
+    ctx;
 
+  // 1. Dynamic Lyric Cipher
+  if (
+    ["lyriccipher", "guesslyric", "lyricsgame", "lyric"].includes(commandName)
+  ) {
+    if (activeGames.has(channel.id) || activeLobbies.has(channel.id)) {
+      return reply(
+        "<a:warningAlert:1571926598804971740> A game or lobby is already active here! Finish it or type `!stopgame`.",
+      );
+    }
+    const cat = textInput ? textInput.trim().toLowerCase() : "all";
+    await reply(
+      "<a:djSongParty:1577629083217694850> **Connecting to Global Lyric Terminal...**",
+    );
+    await startLyricCipher(channel, cat, author);
+    return true;
+  }
+
+  // 2. Continuous Arena Games
   if (["unscramble", "emojigame", "fasttype", "quiz"].includes(commandName)) {
     if (activeGames.has(channel.id) || activeLobbies.has(channel.id)) {
       return reply(
@@ -892,6 +982,7 @@ async function handleGameCommands(ctx) {
     return true;
   }
 
+  // 3. Multiplayer Matchmaking Lobbies
   if (["math", "mathrush"].includes(commandName)) {
     await startMultiplayerLobby(ctx, "mathrush", client);
     return true;
@@ -905,6 +996,7 @@ async function handleGameCommands(ctx) {
     return true;
   }
 
+  // 4. Session Cancellation
   if (commandName === "stopgame") {
     if (!activeGames.has(channel.id) && !activeLobbies.has(channel.id)) {
       return reply(
@@ -936,11 +1028,12 @@ async function handleGameCommands(ctx) {
     if (cur.activeMsg) cur.activeMsg.delete().catch(() => {});
     activeGames.delete(channel.id);
 
-    const reveal = cur.solution
-      ? `${cur.solution} = ${cur.target}`
-      : cur.answer ||
-        cur.secret ||
-        (cur.target ? `Target: ${cur.target}` : "N/A");
+    const reveal =
+      cur.puzzle?.song ||
+      cur.solution ||
+      cur.answer ||
+      cur.secret ||
+      (cur.target ? `Target: ${cur.target}` : "N/A");
 
     return reply(
       `### <:idcDonotCare:1571805403786772500> Mini-game halted.\n-# The solution was **\`${reveal}\`**.`,

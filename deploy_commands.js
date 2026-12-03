@@ -243,7 +243,38 @@ const commands = [
     .setName("guess")
     .setDescription("Start a Guess The Number (1-100) challenge"),
 
-  // 7. Moderation & Staff
+  // 7. Universal Lyric Cipher (Multi-Language & Genre)
+  new SlashCommandBuilder()
+    .setName("lyriccipher")
+    .setDescription("Guess random lyrics in any language or genre")
+    .addStringOption((opt) =>
+      opt
+        .setName("category")
+        .setDescription(
+          "Choose a language, genre, or type any artist name directly",
+        )
+        .setRequired(false)
+        .addChoices(
+          { name: "🎲 All / Random Mix", value: "all" },
+          { name: "🇮🇳 Hindi / Bollywood", value: "hindi" },
+          { name: "🌐 English Hits", value: "english" },
+          { name: "🎸 Rock & Metal", value: "rock" },
+          { name: "🔥 Punjabi Beats", value: "punjabi" },
+          { name: "🌙 Urdu / Sufi", value: "urdu" },
+          { name: "🇪🇸 Spanish / Latin", value: "spanish" },
+          { name: "🇩🇪 German", value: "german" },
+          { name: "🌸 Japanese / Anime", value: "japanese" },
+          { name: "🌴 Tamil (Kollywood)", value: "tamil" },
+          { name: "✨ K-Pop", value: "kpop" },
+          { name: "🇫🇷 French", value: "french" },
+          { name: "⚡ Telugu (Tollywood)", value: "telugu" },
+          { name: "🎵 Kannada (Sandalwood)", value: "kannada" },
+          { name: "🎤 Hip-Hop / Rap", value: "rap" },
+          { name: "☕ Indie & Acoustic", value: "indie" },
+        ),
+    ),
+
+  // 8. Moderation & Staff
   new SlashCommandBuilder()
     .setName("report")
     .setDescription(
@@ -262,7 +293,7 @@ const commands = [
         .setRequired(false),
     ),
 
-  // 8. Music Suite
+  // 9. Music Suite
   new SlashCommandBuilder()
     .setName("play")
     .setDescription(
@@ -314,7 +345,7 @@ const commands = [
     .setName("shuffle")
     .setDescription("Shuffle upcoming songs in queue"),
 
-  // 9. Nitro Mimic Command
+  // 10. Nitro Mimic Command
   new SlashCommandBuilder()
     .setName("nitro")
     .setDescription("Send messages with custom emojis without Discord Nitro!")
